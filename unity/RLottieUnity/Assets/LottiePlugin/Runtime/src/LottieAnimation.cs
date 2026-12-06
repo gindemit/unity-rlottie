@@ -311,9 +311,15 @@ namespace LottiePlugin
         }
         public void UpdateAsync(float animationSpeed = 1f)
         {
-            UpdateInternal(animationSpeed, true);
+            AdvanceAsync(animationSpeed);
+        }
+
+        internal bool AdvanceAsync(float animationSpeed)
+        {
+            bool wrapped = UpdateInternal(animationSpeed, true);
             if (!_disposed)
                 DrawOneFrameAsyncGetResult();
+            return wrapped;
         }
         public void TogglePlay()
         {
@@ -479,21 +485,21 @@ namespace LottiePlugin
         }
         private bool IsCurrentPlayback(int revision) => !_disposed && revision == _playbackRevision;
 
-        private void UpdateInternal(float animationSpeed, bool scheduleAsync)
+        private bool UpdateInternal(float animationSpeed, bool scheduleAsync)
         {
             bool shouldRender = !PauseIfCulled || _visibilityEvaluator == null || _visibilityEvaluator();
             if (!shouldRender)
             {
                 _timeSinceLastRenderCall = 0f;
-                return;
+                return false;
             }
 
             if (!IsPlaying || _frameDelta <= 0 || TotalFramesCount <= 0)
-                return;
+                return false;
 
             _timeSinceLastRenderCall += Time.deltaTime * animationSpeed;
             if (!(_timeSinceLastRenderCall >= _frameDelta) || (scheduleAsync && _asyncDrawWasCalled))
-                return;
+                return false;
 
             int framesDelta = (int)Math.Min(int.MaxValue, Math.Round(_timeSinceLastRenderCall / _frameDelta));
             int previous = CurrentFrame;
@@ -501,7 +507,7 @@ namespace LottiePlugin
             int last = (int)TotalFramesCount - 1;
             bool completed = !Loop && next >= last;
             if (scheduleAsync && !completed && !LottieScheduler.TryStartRender())
-                return;
+                return false;
 
             int revision = _playbackRevision;
             _timeSinceLastRenderCall = 0f;
@@ -515,7 +521,7 @@ namespace LottiePlugin
                     Completed?.Invoke(this);
                 if (IsCurrentPlayback(revision))
                     Stopped?.Invoke(this);
-                return;
+                return false;
             }
 
             int wraps = (int)(next / TotalFramesCount);
@@ -527,6 +533,7 @@ namespace LottiePlugin
             NotifyMarkers(previous, frame, wraps, revision);
             if (wraps > 0 && IsCurrentPlayback(revision))
                 LoopCompleted?.Invoke(this, wraps);
+            return wraps > 0;
         }
 
         private void NotifyMarkers(int previous, int current, int wraps, int revision)

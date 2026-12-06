@@ -82,6 +82,7 @@ namespace LottiePlugin.Tests.Runtime
             SetField(button, "_textureWidth", 64u);
             SetField(button, "_textureHeight", 64u);
             SetField(button, "_pauseIfCulled", false);
+            SetField(button, "_animationSpeed", 0f);
             SetField(button, "_states", new[]
             {
                 new AnimatedButton.State { Name = "Default", FrameNumber = 0 },
@@ -91,6 +92,9 @@ namespace LottiePlugin.Tests.Runtime
             yield return null;
             SetField(button, "_currentStateIndex", 1);
             IEnumerator animation = InvokeCoroutine(button, "AnimateToNextState");
+            Assert.IsTrue(animation.MoveNext());
+            Assert.IsTrue(animation.MoveNext(), "A tick at frame zero must keep the transition running.");
+            Assert.AreEqual(0, button.Animation.CurrentFrame);
 
             float deadline = Time.realtimeSinceStartup + 5f;
             bool completed = false;
@@ -112,6 +116,19 @@ namespace LottiePlugin.Tests.Runtime
             Assert.GreaterOrEqual(button.Animation.CurrentFrame, 5);
             Assert.IsFalse(button.Animation.AsyncDrawPending);
             Assert.AreSame(button.Animation.OutputTexture, rawImage.texture);
+
+            SetField(button, "_currentStateIndex", 0);
+            IEnumerator reset = InvokeCoroutine(button, "AnimateToNextState");
+            Assert.IsTrue(reset.MoveNext());
+            SetAnimationField(button.Animation, "_timeSinceLastRenderCall", (float)(button.Animation.DurationSeconds * 2));
+            deadline = Time.realtimeSinceStartup + 5f;
+            while (reset.MoveNext())
+            {
+                Assert.Less(Time.realtimeSinceStartup, deadline);
+                yield return null;
+            }
+            Assert.AreEqual(0, button.Animation.CurrentFrame);
+            Assert.IsFalse(button.Animation.IsPlaying);
         }
 
 #if !(UNITY_WEBGL && !UNITY_EDITOR)

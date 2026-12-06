@@ -191,17 +191,11 @@ namespace LottiePlugin.UI
         {
             State nextState = _states[_currentStateIndex];
             _lottieAnimation.Play();
-            while (
-                (_currentStateIndex == 0 &&
-                _lottieAnimation.CurrentFrame <= _lottieAnimation.TotalFramesCount) ||
-                _lottieAnimation.CurrentFrame < nextState.FrameNumber)
+            bool wrapped = false;
+            while ((_currentStateIndex == 0 || _lottieAnimation.CurrentFrame < nextState.FrameNumber) && !wrapped)
             {
                 yield return _waitForEndOfFrame;
-                _lottieAnimation.UpdateAsync(_animationSpeed);
-                if (_lottieAnimation.CurrentFrame == 0)
-                {
-                    break;
-                }
+                wrapped = _lottieAnimation.AdvanceAsync(_animationSpeed);
             }
             while (_lottieAnimation.AsyncDrawPending)
             {
@@ -210,8 +204,10 @@ namespace LottiePlugin.UI
             }
             if (_currentStateIndex == 0)
             {
-                _lottieAnimation.Stop();
+                _lottieAnimation.StopPlayback(0);
             }
+            else if (wrapped)
+                _lottieAnimation.DrawOneFrame(nextState.FrameNumber);
             _updateAnimationCoroutine = null;
         }
 
