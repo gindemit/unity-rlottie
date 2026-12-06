@@ -26,9 +26,10 @@ def sha256(path: Path) -> str:
 
 
 def guarded_region(source: str) -> tuple[str, int, int]:
-    if source.count(GUARD) != 1:
+    guard_line = GUARD + "\n"
+    if source.count(guard_line) != 1:
         raise ValueError("Expected one Development WebGL diagnostic guard.")
-    start = source.index(GUARD)
+    start = source.index(guard_line)
     depth = 0
     offset = start
     for line in source[start:].splitlines(keepends=True):

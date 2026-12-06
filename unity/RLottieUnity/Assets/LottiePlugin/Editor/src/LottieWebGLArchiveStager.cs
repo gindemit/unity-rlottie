@@ -49,12 +49,12 @@ namespace RLottie
             "  assetBundleName: \n" +
             "  assetBundleVariant: \n";
 
-        private static readonly string LegacyPluginHash = "d84c5244be266431a6759f40605cef89fbebda08497c1f04216d7192659a4ad8";
+        private static readonly string LegacyPluginHash = "565914201c79cd79bd47bb0199f2821bf6cb98a674ef5ff58df1edee8f9e476f";
         private static readonly string LegacyRlottieHash = "754e15e226e819e83bc0d6e8e1ea22a8b1bf882c304ef1b2361bd4a2b7762cbb";
-        private static readonly string Legacy2021PluginHash = "86c1c10be8541dee23cf9b98f47edd9cecfd1547ac571adcadb0840851a2458c";
+        private static readonly string Legacy2021PluginHash = "3ef9b6cc55259bbb69ab086404b74a5e25326a2dcf535adcdb69618a784b9c0c";
         private static readonly string Legacy2021RlottieHash = "b5078d63c82615a8ad23940d5a67d49a6f01c0e40ebe3efea0142e16932b141c";
-        private static readonly string Legacy2019PluginHash = "4894f1ca6be1a8c873e59589b17deb5e5de4d56f6da13086155b43ca48595010";
-        private static readonly string Legacy2019RlottieHash = "42dc8c94ed02a010e77f84707015822adc6b18381e94f23273ecd9facf58424a";
+        private static readonly string Legacy2019PluginHash = "96c532c50a78c1fca3c08abab0abe59f930b61f9e4a76d8b9524b048402d54bc";
+        private static readonly string Legacy2019RlottieHash = "627a6003cb0a479da6e9e8c3114155549054ce2b3c4a5d5397abd2e50d58df1a";
         private static readonly string WasmPluginHash = "0e368698c6b023081b21554b50eeb72acc783cd118d887731deb8723ab85d81d";
         private static readonly string WasmRlottieHash = "b17cda443208f9c746a6610e8edee79257684fdd8ae39f93f8df3a1263d908da";
 

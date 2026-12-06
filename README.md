@@ -3,9 +3,7 @@
 ![Unity version](https://img.shields.io/badge/unity-2022.3+-green.svg)
 ![License](https://img.shields.io/github/license/gindemit/unity-rlottie.svg)
 
-> 🧪 **EXPERIMENTAL RELEASE AVAILABLE!**  
-> We need your help testing [v0.5.0-experimental.1](https://github.com/gindemit/unity-rlottie/releases/tag/0.5.0-experimental.1) which introduces native rendering features and WebGL support!  
-> This release moves texture updates to the native plugin layer for better performance. Please test and report any issues you encounter.
+**[Version 0.5.0](https://github.com/gindemit/unity-rlottie/releases/tag/0.5.0)** is the stable release for native texture uploads and WebGL support.
 
 Welcome to the **Unity Lottie Animation** plugin! This Unity library enables you to play Lottie animations as Texture2D in your Unity projects. It's a powerful and easy-to-use solution that leverages Samsung's [rlottie](https://github.com/Samsung/rlottie) library to bring smooth Lottie animations to your games and applications.
 
@@ -28,6 +26,7 @@ For the first time, designers can create and ship beautiful animations without a
 * Windows
 * OSX
 * Linux
+* WebGL 2
 
 ## Installation
 
@@ -37,7 +36,7 @@ To install the Unity Lottie Animation to Texture2D plugin using the Unity Packag
 2. Click the `+` button in the top-left corner and select `Add package from git URL...`.
 3. Enter the following URL and click `Add`:
    ```
-   https://github.com/gindemit/unity-rlottie.git?path=/unity/RLottieUnity/Assets/LottiePlugin/#0.4.5
+   https://github.com/gindemit/unity-rlottie.git?path=/unity/RLottieUnity/Assets/LottiePlugin/#0.5.0
    ```
 
 ## Quick Start
@@ -52,8 +51,8 @@ Device/backend capability checks and recovery from reported upload failures
 remain part of normal rendering behavior.
 
 iOS uses native Metal rendering and polls the pending-upload count through
-`__Internal`, just like other native platforms. WebGL has a separate upload path
-and does not call that queue query.
+`__Internal`. WebGL uses its own native upload queue and stages the static
+libraries for the installed Unity version during player builds.
 
 The `LottiePlugin.UI` namespace includes a `AnimatedImage` class which allows you to use Lottie animations as `RawImage` in your Unity game.
 Here are the steps to use the `AnimatedImage` class in your Unity project:

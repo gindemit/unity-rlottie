@@ -1,5 +1,21 @@
 # WebGL archive provenance
 
+## Stable 0.5.0 plugin archives
+
+All four WebGL plugin archives were rebuilt from `af3f18fbbfccbbddf22a9db41d3b2708a70f46dc` with rlottie
+`e9bf55b786c33ad2291d35a0e6885dde5f988c1d` in Release mode with native tracing
+disabled. The Legacy2019 dependency archive was also refreshed and has SHA-256
+`627a6003cb0a479da6e9e8c3114155549054ce2b3c4a5d5397abd2e50d58df1a`. The other dependency archives rebuilt byte for byte
+against the existing copies, so their hashes and raster-worker sidecars retain
+their provenance.
+
+| Variant | Unity toolchain | Plugin SHA-256 |
+|---|---|---|
+| Legacy | 2022.3.62f3 | `565914201c79cd79bd47bb0199f2821bf6cb98a674ef5ff58df1edee8f9e476f` |
+| Legacy2021 | 2021.3.45f2 | `3ef9b6cc55259bbb69ab086404b74a5e25326a2dcf535adcdb69618a784b9c0c` |
+| Legacy2019 | 2019.4.41f2 | `96c532c50a78c1fca3c08abab0abe59f930b61f9e4a76d8b9524b048402d54bc` |
+| WasmExceptions | 6000.5.3f1 | `0e368698c6b023081b21554b50eeb72acc783cd118d887731deb8723ab85d81d` |
+
 ## WasmExceptions plugin refresh — 2026-11-25
 
 The Unity 6.5+ plugin archive was rebuilt from `2bf37397ef5d5047658d6468060f958ea9a86a2c`
