@@ -288,6 +288,8 @@ namespace LottiePlugin.UI
                 ResolutionDivider = Mathf.Max(1, _resolutionDivider),
                 PauseIfCulled = _pauseIfCulled,
                 LogLevel = _logLevel,
+                // Inspector previews run without the play-mode upload pump.
+                UseManagedTextureUpload = !Application.isPlaying,
                 VisibilityEvaluator = () =>
                 {
                     if (_rawImage == null)
