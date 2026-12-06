@@ -31,6 +31,7 @@ namespace LottiePlugin
         public Func<bool> VisibilityEvaluator { get; set; }
         public LottieLogLevel LogLevel { get; set; } = LottieLogLevel.Warning;
         public bool UseManagedTextureUpload { get; set; }
+        internal bool RequireTexture2D { get; set; }
         public IReadOnlyList<LottieColorOverride> ColorOverrides { get; set; }
     }
 
@@ -203,7 +204,7 @@ namespace LottiePlugin
                 ApplyColorOverrides(options.ColorOverrides);
             uint scaledWidth = ApplyResolutionDivider(width, _resolutionDivider);
             uint scaledHeight = ApplyResolutionDivider(height, _resolutionDivider);
-            CreateRenderDataTexture2DMarshalToNative(scaledWidth, scaledHeight);
+            CreateRenderDataTexture2DMarshalToNative(scaledWidth, scaledHeight, options.RequireTexture2D);
             IsPlaying = true;
             _playbackMarkers = Markers.Markers.OrderBy(marker => marker.FirstRenderFrame).ToArray();
             RegisterAliveInstance();
@@ -461,7 +462,7 @@ namespace LottiePlugin
             }
         }
 
-        private unsafe void CreateRenderDataTexture2DMarshalToNative(uint width, uint height)
+        private unsafe void CreateRenderDataTexture2DMarshalToNative(uint width, uint height, bool requireTexture2D)
         {
             if (_lottieRenderDataIntPtr != IntPtr.Zero)
                 return;
@@ -480,7 +481,7 @@ namespace LottiePlugin
                 bytesPerLine = checked(width * sizeof(uint))
             };
 
-            PlatformCreateRenderDataTexture(width, height);
+            PlatformCreateRenderDataTexture(width, height, requireTexture2D);
             Marshal.StructureToPtr(_lottieRenderData, _lottieRenderDataIntPtr, false);
         }
         private bool IsCurrentPlayback(int revision) => !_disposed && revision == _playbackRevision;

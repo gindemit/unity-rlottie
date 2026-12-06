@@ -86,6 +86,18 @@ Here are the steps to use the `AnimatedImage` class in your Unity project:
     ```
 And that's it! You are now able to use Lottie animations in your Unity projects using the `AnimatedImage` class.
 
+### Play a Lottie animation on a SpriteRenderer
+
+Add **Lottie > Animated Sprite** to a GameObject and assign a Lottie JSON `TextAsset`.
+Set the texture dimensions, pivot, and pixels per unit on `AnimatedSprite`. Use the
+`Loop` setting for continuous playback and the `SpriteRenderer` for tint, flips,
+and sorting. The component uses an unlit material
+that blends RLottie's premultiplied alpha. If you supply a custom material, use a
+shader that accepts premultiplied-alpha sprite textures.
+
+To load an animation from code, call `AnimatedSprite.LoadFromAnimationJson` and
+then `Play()`. `Pause()` holds the current frame and `Stop()` returns to frame zero.
+
 ## Review a Lottie export
 
 Use [the local export review command](docs/lottie-creator-export-review-2026-11-23.md#what-changed)
