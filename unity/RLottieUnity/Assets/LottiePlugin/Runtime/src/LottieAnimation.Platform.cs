@@ -541,13 +541,13 @@ namespace LottiePlugin
             }
         }
 
-        private unsafe void PlatformCreateRenderDataTexture(uint width, uint height)
+        private unsafe void PlatformCreateRenderDataTexture(uint width, uint height, bool requireTexture2D)
         {
 #if UNITY_WEBGL && !UNITY_EDITOR && DEVELOPMENT_BUILD && LOTTIE_WEBGL_NATIVE_STATE_TRACE
             LottieWebGLNativeStateTrace.TextureCreated(ref _webGLTraceIdentity);
 #endif
 #if UNITY_WEBGL && !UNITY_EDITOR
-            _useShaderConversion = LottieWebGLSettings.UseShaderConversion;
+            _useShaderConversion = !requireTexture2D && LottieWebGLSettings.UseShaderConversion;
             var webGLDeviceType = UnityEngine.SystemInfo.graphicsDeviceType;
             bool tryNativeUpload = !_useManagedTextureUpload && IsWebGLNativeUploadDevice(webGLDeviceType);
 
