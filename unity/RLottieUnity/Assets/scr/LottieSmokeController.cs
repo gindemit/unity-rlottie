@@ -341,6 +341,9 @@ public sealed class LottieSmokeController : MonoBehaviour
         Record("animatedImageFirstFrameVisible", imageInitial.VisiblePixels > 4,
             DescribeSignature(imageInitial));
 
+        int presentedFrame = -1;
+        UnityEngine.Events.UnityAction<int> onFramePresented = frame => presentedFrame = frame;
+        animatedImage.FramePresented.AddListener(onFramePresented);
         int imageStartFrame = imageAnimation.CurrentFrame;
         float imageDeadline = Time.realtimeSinceStartup + AnimationTimeoutSeconds;
         while (FrameDistance(imageStartFrame, imageAnimation.CurrentFrame, imageAnimation.TotalFramesCount) < MinimumChangedFrames &&
@@ -369,6 +372,10 @@ public sealed class LottieSmokeController : MonoBehaviour
         }
         while (Time.realtimeSinceStartup < imagePixelDeadline);
 
+        animatedImage.FramePresented.RemoveListener(onFramePresented);
+        Record("animatedImageReportsPresentedFrame",
+            presentedFrame >= 0 && presentedFrame < imageAnimation.TotalFramesCount,
+            "presentedFrame=" + presentedFrame.ToString(CultureInfo.InvariantCulture));
         Record("animatedImageAdvances", imageAnimation.CurrentFrame != imageStartFrame,
             "from=" + imageStartFrame.ToString(CultureInfo.InvariantCulture) +
             ", to=" + imageAnimation.CurrentFrame.ToString(CultureInfo.InvariantCulture));

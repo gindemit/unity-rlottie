@@ -462,10 +462,11 @@ namespace LottiePlugin
 #else
                 UploadCpuPixels(Texture);
 #endif
+                ReportFrameUpload(frameNumber, false);
             }
             else
             {
-                RequestTextureUpload();
+                ReportFrameUpload(frameNumber, RequestTextureUpload());
             }
         }
 
@@ -512,14 +513,16 @@ namespace LottiePlugin
 #else
                 UploadCpuPixels(Texture);
 #endif
+                ReportFrameUpload(_asyncFrame, false);
             }
             else
             {
 #if UNITY_WEBGL && !UNITY_EDITOR
                 // WebGL has no asynchronous worker render; the future API
                 // completed synchronously, so publish the completed buffer.
-                RequestTextureUpload();
+                bool queued = RequestTextureUpload();
                 _asyncDrawWasCalled = false;
+                ReportFrameUpload(_asyncFrame, queued);
 #else
                 int result = NativeBridge.LottieRenderTryGetFutureResult(
                     _animationWrapperIntPtr, _lottieRenderDataIntPtr, out int ready);
@@ -530,8 +533,9 @@ namespace LottiePlugin
                 }
                 if (ready != 0)
                 {
-                    RequestTextureUpload();
+                    bool queued = RequestTextureUpload();
                     _asyncDrawWasCalled = false;
+                    ReportFrameUpload(_asyncFrame, queued);
                 }
 #endif
             }
@@ -721,7 +725,7 @@ namespace LottiePlugin
 #endif
         }
 
-        private void RequestTextureUpload()
+        private bool RequestTextureUpload()
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
             LottieUploadPump.EnsureInstance();
@@ -759,7 +763,7 @@ namespace LottiePlugin
 #if DEVELOPMENT_BUILD
                         ObserveWebGLUploadDiagnostic(diagnostic, WebGLUploadDiagnosticAction.ReregisterSuccess);
 #endif
-                        return;
+                        return false;
                     }
 #if DEVELOPMENT_BUILD
                     ObserveWebGLUploadDiagnostic(diagnostic, WebGLUploadDiagnosticAction.ReregisterFailure);
@@ -772,7 +776,7 @@ namespace LottiePlugin
                 ObserveWebGLUploadDiagnostic(diagnostic, WebGLUploadDiagnosticAction.Apply);
 #endif
                 Texture.Apply(false, false);
-                return;
+                return false;
             }
 
             _webGLReregisterAttempted = false;
@@ -799,7 +803,9 @@ namespace LottiePlugin
                 ObserveWebGLUploadDiagnostic(diagnostic, WebGLUploadDiagnosticAction.Apply);
 #endif
                 Texture.Apply(false, false);
+                return false;
             }
+            return true;
 #else
             // Do not let a one-shot render queue its only upload before the
             // render-thread event pump exists. Continuous animations used to
@@ -819,12 +825,12 @@ namespace LottiePlugin
                         {
                             // Keep this frame visible while native upload recovers.
                             Texture.Apply();
-                            return;
+                            return false;
                         }
                     }
 
                     RecoverFromNativeUploadFailure("OpenGL native upload failure");
-                    return;
+                    return false;
                 }
 
                 _openGLReregisterAttempted = false;
@@ -836,7 +842,7 @@ namespace LottiePlugin
 #if UNITY_EDITOR_LINUX || UNITY_STANDALONE_LINUX
                 Texture.IncrementUpdateCount();
 #endif
-                return;
+                return true;
             }
 
             if (_usesUnityOwnedNativeTexture)
@@ -857,18 +863,18 @@ namespace LottiePlugin
                             // Keep this recovery frame visible while Unity and the
                             // render thread resume native uploads after device restart.
                             Texture.Apply();
-                            return;
+                            return false;
                         }
                     }
 
                     RecoverFromNativeUploadFailure("Vulkan native upload failure");
                     LogVulkanApplyFallback();
-                    return;
+                    return false;
                 }
 
                 _vulkanReregisterAttempted = false;
                 NativeBridge.LottieUpdateTexture(_animationWrapperIntPtr);
-                return;
+                return true;
             }
 
             IntPtr currentPtr = NativeBridge.LottieGetNativeTexturePtr(_animationWrapperIntPtr);
@@ -885,6 +891,7 @@ namespace LottiePlugin
                 }
             }
             NativeBridge.LottieUpdateTexture(_animationWrapperIntPtr);
+            return true;
 #endif
         }
     }

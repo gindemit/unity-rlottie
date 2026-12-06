@@ -12,9 +12,20 @@ namespace LottiePlugin.UI
         [System.Serializable]
         public class AnimationEvent : UnityEvent<AnimatedImage> {}
 
+        [System.Serializable]
+        public class IntegerEvent : UnityEvent<int> {}
+
+        [System.Serializable]
+        public class MarkerEvent : UnityEvent<string, int> {}
+
         public AnimationEvent Started = new AnimationEvent();
         public AnimationEvent Paused = new AnimationEvent();
         public AnimationEvent Stopped = new AnimationEvent();
+        public AnimationEvent Resumed = new AnimationEvent();
+        public AnimationEvent Completed = new AnimationEvent();
+        public IntegerEvent LoopCompleted = new IntegerEvent();
+        public MarkerEvent MarkerReached = new MarkerEvent();
+        public IntegerEvent FramePresented = new IntegerEvent();
 
         public Transform Transform { get; private set; }
         public RawImage RawImage { get => _rawImage; internal set { _rawImage = value; } }
@@ -73,9 +84,10 @@ namespace LottiePlugin.UI
             {
                 Play();
             }
-            // Play() advances immediately. Render frame zero last so the first
-            // presented texture is deterministic while playback remains active.
-            _lottieAnimation.DrawOneFrame(0);
+            else
+            {
+                _lottieAnimation.DrawOneFrame(0);
+            }
         }
         private void OnDestroy()
         {
@@ -97,8 +109,8 @@ namespace LottiePlugin.UI
             {
                 StopCoroutine(_renderLottieAnimationCoroutine);
             }
-            _lottieAnimation.Play();
             _renderLottieAnimationCoroutine = StartCoroutine(RenderLottieAnimationCoroutine());
+            _lottieAnimation.Play();
         }
         public void Pause()
         {
@@ -111,9 +123,8 @@ namespace LottiePlugin.UI
                 StopCoroutine(_renderLottieAnimationCoroutine);
                 _renderLottieAnimationCoroutine = null;
             }
-            _lottieAnimation.Stop();
             int lastFrame = (int)_lottieAnimation.TotalFramesCount - 1;
-            _lottieAnimation.DrawOneFrame(_stopOnLastFrame ? lastFrame : 0);
+            _lottieAnimation.StopPlayback(_stopOnLastFrame ? lastFrame : 0);
         }
         public void LoadFromAnimationJson(string jsonData, uint width, uint height, string resourcesPath = "")
         {
@@ -204,11 +215,23 @@ namespace LottiePlugin.UI
 
         private void BindAnimation()
         {
+            ApplyPlaybackOptions(_lottieAnimation);
             _rawImage.texture = _lottieAnimation.OutputTexture;
             _lottieAnimation.OutputTextureReplaced += ReplaceBoundTexture;
             _lottieAnimation.Started += OnAnimationStarted;
             _lottieAnimation.Paused += OnAnimationPaused;
             _lottieAnimation.Stopped += OnAnimationStopped;
+            _lottieAnimation.Resumed += OnAnimationResumed;
+            _lottieAnimation.Completed += OnAnimationCompleted;
+            _lottieAnimation.LoopCompleted += OnLoopCompleted;
+            _lottieAnimation.MarkerReached += OnMarkerReached;
+            _lottieAnimation.FramePresented += OnFramePresented;
+        }
+
+        private void ApplyPlaybackOptions(LottieAnimation animation)
+        {
+            animation.Loop = _loop;
+            animation.HoldLastFrameOnCompletion = _stopOnLastFrame;
         }
 
         private void ReplaceBoundTexture(Texture previous, Texture replacement)
@@ -226,6 +249,11 @@ namespace LottiePlugin.UI
                 _lottieAnimation.Started -= OnAnimationStarted;
                 _lottieAnimation.Paused -= OnAnimationPaused;
                 _lottieAnimation.Stopped -= OnAnimationStopped;
+                _lottieAnimation.Resumed -= OnAnimationResumed;
+                _lottieAnimation.Completed -= OnAnimationCompleted;
+                _lottieAnimation.LoopCompleted -= OnLoopCompleted;
+                _lottieAnimation.MarkerReached -= OnMarkerReached;
+                _lottieAnimation.FramePresented -= OnFramePresented;
                 _lottieAnimation.Dispose();
                 _lottieAnimation = null;
             }
@@ -238,11 +266,11 @@ namespace LottiePlugin.UI
                 yield return _waitForEndOfFrame;
                 if (_lottieAnimation != null)
                 {
-                    _lottieAnimation.UpdateAsync(_animationSpeed);
-                    if (!_loop && _lottieAnimation.CurrentFrame == _lottieAnimation.TotalFramesCount - 1)
-                    {
-                        Stop();
-                    }
+                    var animation = _lottieAnimation;
+                    ApplyPlaybackOptions(animation);
+                    animation.UpdateAsync(_animationSpeed);
+                    if (animation == _lottieAnimation && animation.PlaybackEnded)
+                        yield break;
                 }
             }
         }
@@ -279,5 +307,11 @@ namespace LottiePlugin.UI
         {
             Stopped.Invoke(this);
         }
+
+        private void OnAnimationResumed(LottieAnimation animation) => Resumed.Invoke(this);
+        private void OnAnimationCompleted(LottieAnimation animation) => Completed.Invoke(this);
+        private void OnLoopCompleted(LottieAnimation animation, int count) => LoopCompleted.Invoke(count);
+        private void OnMarkerReached(LottieAnimation animation, LottieMarker marker, int count) => MarkerReached.Invoke(marker.Name, count);
+        private void OnFramePresented(LottieAnimation animation, int frame) => FramePresented.Invoke(frame);
     }
 }

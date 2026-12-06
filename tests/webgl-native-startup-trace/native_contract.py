@@ -93,7 +93,7 @@ def main():
 #define UNITY_INTERFACE_API
 #define EXPORT_API
 struct lottie_animation_wrapper {};
-struct lottie_render_data { uint32_t* buffer; uint32_t width, height, bytesPerLine; };
+struct lottie_render_data { uint32_t* buffer; uint32_t width, height, bytesPerLine; uint32_t frame_number = 0; };
 typedef void (*UnityRenderingEvent)(int);
 #if defined(LOTTIE_WEBGL_NATIVE_STATE_TRACE)
 ''' + '\n'.join(structures) + '\n#endif\n'

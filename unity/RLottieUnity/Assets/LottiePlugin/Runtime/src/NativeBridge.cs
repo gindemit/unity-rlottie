@@ -126,6 +126,9 @@ namespace LottiePlugin
         private const string PLUGIN_NAME = "LottiePlugin";
 #endif
 
+        [DllImport(PLUGIN_NAME, CallingConvention = CallingConvention.Cdecl, EntryPoint = "lottie_get_frame_upload_status")]
+        internal static extern int LottieGetFrameUploadStatus(IntPtr animationWrapper, out ulong snapshot);
+
 #if !(UNITY_WEBGL && !UNITY_EDITOR)
         [DllImport(PLUGIN_NAME, CallingConvention = CallingConvention.Cdecl, EntryPoint = "lottie_create_texture_with_color_space")]
         internal static extern IntPtr LottieCreateTexture(

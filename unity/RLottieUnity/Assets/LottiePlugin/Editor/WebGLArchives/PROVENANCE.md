@@ -1,5 +1,21 @@
 # WebGL archive provenance
 
+## Stable 0.6.0 plugin archives
+
+The four Unity-specific WebGL plugin archives were rebuilt from
+`98e30eb9` with rlottie `e9bf55b786c33ad2291d35a0e6885dde5f988c1d`.
+All variants export `lottie_get_frame_upload_status`. The shipped rlottie
+archives and raster worker sidecars are carried forward from 0.5.0.
+The inactive `Plugins/WebGL` plugin archive comes from
+[native build 47615113085](https://github.com/gindemit/unity-rlottie/actions/runs/47615113085).
+
+| Archive variant | Unity editor toolchain | Plugin SHA-256 |
+|---|---|---|
+| Legacy | 2022.3.62f3 | `ebf5903a3278694ee4c5f2d42a517001d9fff6b436001c859f38857b02c94f84` |
+| Legacy2021 | 2021.3.45f2 | `cfafa4a0e84c841b45547544c8be5b33c6048f8553feabd9080022694bcb4255` |
+| Legacy2019 | 2019.4.41f2 | `27ee2ef01e349c435e083f4d2b71a4175f7fbd7d39519c4c1d393a57a9542d87` |
+| WasmExceptions | 6000.5.3f1 | `fb79649601b8bdf61bc7718d4c4f7b2127076db6b9a7c246007bcf251615bda9` |
+
 ## Stable 0.5.0 plugin archives
 
 All four WebGL plugin archives were rebuilt from `af3f18fbbfccbbddf22a9db41d3b2708a70f46dc` with rlottie

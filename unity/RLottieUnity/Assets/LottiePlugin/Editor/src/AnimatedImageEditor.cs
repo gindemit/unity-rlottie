@@ -12,6 +12,11 @@ namespace LottiePlugin.UI.Editor
         private SerializedProperty Started;
         private SerializedProperty Paused;
         private SerializedProperty Stopped;
+        private SerializedProperty _resumed;
+        private SerializedProperty _completed;
+        private SerializedProperty _loopCompleted;
+        private SerializedProperty _markerReached;
+        private SerializedProperty _framePresented;
         private SerializedProperty _animationJsonProperty;
         private SerializedProperty _animationSpeedProperty;
         private SerializedProperty _widthProperty;
@@ -31,6 +36,11 @@ namespace LottiePlugin.UI.Editor
             Started = serializedObject.FindProperty("Started");
             Paused = serializedObject.FindProperty("Paused");
             Stopped = serializedObject.FindProperty("Stopped");
+            _resumed = serializedObject.FindProperty(nameof(AnimatedImage.Resumed));
+            _completed = serializedObject.FindProperty(nameof(AnimatedImage.Completed));
+            _loopCompleted = serializedObject.FindProperty(nameof(AnimatedImage.LoopCompleted));
+            _markerReached = serializedObject.FindProperty(nameof(AnimatedImage.MarkerReached));
+            _framePresented = serializedObject.FindProperty(nameof(AnimatedImage.FramePresented));
             _animationJsonProperty = serializedObject.FindProperty("_animationJson");
             _animationSpeedProperty = serializedObject.FindProperty("_animationSpeed");
             _widthProperty = serializedObject.FindProperty("_textureWidth");
@@ -94,6 +104,11 @@ namespace LottiePlugin.UI.Editor
             EditorGUILayout.PropertyField(Started);
             EditorGUILayout.PropertyField(Paused);
             EditorGUILayout.PropertyField(Stopped);
+            EditorGUILayout.PropertyField(_resumed);
+            EditorGUILayout.PropertyField(_completed);
+            EditorGUILayout.PropertyField(_loopCompleted);
+            EditorGUILayout.PropertyField(_markerReached);
+            EditorGUILayout.PropertyField(_framePresented);
             serializedObject.ApplyModifiedProperties();
         }
         private void RebuildPreviews()

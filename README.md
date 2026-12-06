@@ -3,7 +3,7 @@
 ![Unity version](https://img.shields.io/badge/unity-2022.3+-green.svg)
 ![License](https://img.shields.io/github/license/gindemit/unity-rlottie.svg)
 
-**[Version 0.5.0](https://github.com/gindemit/unity-rlottie/releases/tag/0.5.0)** is the stable release for native texture uploads and WebGL support.
+**[Version 0.6.0](https://github.com/gindemit/unity-rlottie/releases/tag/0.6.0)** adds playback callbacks for completion, loops, markers, resume, and frame presentation.
 
 Welcome to the **Unity Lottie Animation** plugin! This Unity library enables you to play Lottie animations as Texture2D in your Unity projects. It's a powerful and easy-to-use solution that leverages Samsung's [rlottie](https://github.com/Samsung/rlottie) library to bring smooth Lottie animations to your games and applications.
 
@@ -36,7 +36,7 @@ To install the Unity Lottie Animation to Texture2D plugin using the Unity Packag
 2. Click the `+` button in the top-left corner and select `Add package from git URL...`.
 3. Enter the following URL and click `Add`:
    ```
-   https://github.com/gindemit/unity-rlottie.git?path=/unity/RLottieUnity/Assets/LottiePlugin/#0.5.0
+   https://github.com/gindemit/unity-rlottie.git?path=/unity/RLottieUnity/Assets/LottiePlugin/#0.6.0
    ```
 
 ## Quick Start
@@ -142,6 +142,25 @@ public class AnimationController : MonoBehaviour
 }
 ```
 This script, when attached to the same GameObject as the `AnimatedImage` component, will start the animation when the game starts and stop it when the GameObject is disabled.
+
+## Playback callbacks
+
+`LottieAnimation` exposes C# events. `AnimatedImage` exposes the same events as UnityEvents in its Inspector.
+
+| Callback | When it fires |
+| --- | --- |
+| `Started`, `Paused`, `Stopped` | On play, pause, or stop. Natural completion also emits `Stopped`. |
+| `Resumed` | After `Started` when playback continues at the paused frame. `TogglePlay()` uses the same callbacks. |
+| `Completed` | Once per non-looping playback when the timeline reaches or crosses its end. On `AnimatedImage`, **Stop On Last Frame** controls whether the output holds the last frame or resets to frame zero. Set `LottieAnimation.Loop = false` for one-shot playback through the C# API. |
+| `LoopCompleted` | When playback wraps, with the number of loops crossed by the update. |
+| `MarkerReached` | When playback crosses a marker's start frame, with its crossing count. One update can report skipped markers and multiple crossings. Explicit draws and seeks emit no marker events. |
+| `FramePresented` | With the zero-based frame number after Unity applies the managed upload or the native render callback successfully submits the update to the output texture. Native uploads can coalesce between Unity ticks. This event describes a texture update and does not guarantee display scanout. |
+
+```csharp
+animatedImage.Completed.AddListener(image => ContinueAfterAnimation());
+animatedImage.MarkerReached.AddListener((name, count) => HandleMarker(name, count));
+animatedImage.Play();
+```
 
 ## Other Examples
 

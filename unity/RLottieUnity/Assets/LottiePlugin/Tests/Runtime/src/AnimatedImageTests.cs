@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.TestTools;
 using LottiePlugin.UI;
 using System.Collections;
+using System.Collections.Generic;
 using System.Reflection;
 using Unity.Collections;
 
@@ -115,6 +116,129 @@ namespace LottiePlugin.Tests.Runtime
             _animatedImage.Stop();
             yield return null;
             Assert.IsFalse(_animatedImage.LottieAnimation.IsPlaying);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void NonLoopingPlaybackCompletesOnceWhenItSkipsPastTheLastFrame(bool holdLastFrame)
+        {
+            SetField(_animatedImage, "_loop", false);
+            SetField(_animatedImage, "_stopOnLastFrame", holdLastFrame);
+            SetField(_animatedImage, "_pauseIfCulled", false);
+            _animatedImage.LoadFromAnimationJson(_lottieAnimation.text, 32, 32);
+            var animation = _animatedImage.Animation;
+            var events = new List<string>();
+            _animatedImage.Completed.AddListener(image =>
+            {
+                Assert.AreSame(_animatedImage, image);
+                Assert.IsFalse(animation.IsPlaying);
+                Assert.AreEqual(holdLastFrame ? animation.TotalFramesCount - 1 : 0, animation.CurrentFrame);
+                events.Add("completed");
+            });
+            _animatedImage.Stopped.AddListener(_ => events.Add("stopped"));
+
+            animation.Play();
+            SetAnimationField(animation, "_timeSinceLastRenderCall", (float)(animation.DurationSeconds * 3));
+            animation.UpdateAsync(0f);
+            animation.UpdateAsync(0f);
+            CollectionAssert.AreEqual(new[] { "completed", "stopped" }, events);
+
+            animation.Play();
+            Assert.AreEqual(0, animation.CurrentFrame);
+            _animatedImage.Stop();
+            CollectionAssert.AreEqual(new[] { "completed", "stopped", "stopped" }, events);
+        }
+
+        [Test]
+        public void TogglePlayNotifiesPauseAndResumeWithoutAdvancingTheFrame()
+        {
+            _animatedImage.LoadFromAnimationJson(_lottieAnimation.text, 32, 32);
+            var animation = _animatedImage.Animation;
+            var events = new List<string>();
+            _animatedImage.Started.AddListener(_ => events.Add("started"));
+            _animatedImage.Paused.AddListener(_ => events.Add("paused"));
+            _animatedImage.Resumed.AddListener(_ => events.Add("resumed"));
+
+            animation.Play();
+            animation.DrawOneFrame(5);
+            animation.TogglePlay();
+            Assert.IsFalse(animation.IsPlaying);
+            animation.TogglePlay();
+            Assert.IsTrue(animation.IsPlaying);
+            Assert.AreEqual(5, animation.CurrentFrame);
+            CollectionAssert.AreEqual(new[] { "started", "paused", "started", "resumed" }, events);
+        }
+
+        [Test]
+        public void PlaybackReportsSkippedMarkersAndAllLoopCrossings()
+        {
+            const string json = "{\"v\":\"5.7.0\",\"w\":16,\"h\":16,\"fr\":30,\"ip\":0,\"op\":12,\"layers\":[]," +
+                "\"markers\":[{\"cm\":\"late\",\"tm\":8,\"dr\":0},{\"cm\":\"early\",\"tm\":2,\"dr\":0}]}";
+            SetField(_animatedImage, "_pauseIfCulled", false);
+            _animatedImage.LoadFromAnimationJson(json, 16, 16);
+            var animation = _animatedImage.Animation;
+            var events = new List<string>();
+            _animatedImage.MarkerReached.AddListener((marker, count) => events.Add(marker + ":" + count));
+            _animatedImage.LoopCompleted.AddListener(count => events.Add("loops:" + count));
+
+            animation.Play();
+            animation.DrawOneFrame(4);
+            int framesToAdvance = (int)(animation.TotalFramesCount * 2 + 1);
+            SetAnimationField(animation, "_timeSinceLastRenderCall", framesToAdvance / 30f);
+            animation.Update(0f);
+
+            CollectionAssert.AreEqual(new[] { "late:2", "early:2", "loops:2" }, events);
+            Assert.AreEqual(5, animation.CurrentFrame);
+        }
+
+        [Test]
+        public void ManagedFramesAreReportedOnlyAfterDrawingOrCollectingTheResult()
+        {
+            using (var animation = LottieAnimation.LoadFromJsonData(_lottieAnimation.text, "", 32, 32,
+                new LottieAnimationOptions { UseManagedTextureUpload = true }))
+            {
+                var frames = new List<int>();
+                animation.FramePresented += (_, frame) =>
+                {
+                    Assert.IsTrue(HasVisibleOutputPixel(animation.OutputTexture));
+                    frames.Add(frame);
+                };
+                animation.DrawOneFrame(2);
+                animation.DrawOneFrameAsyncPrepare(3);
+                CollectionAssert.AreEqual(new[] { 2 }, frames);
+                animation.DrawOneFrameAsyncGetResult();
+                animation.DrawOneFrameAsyncGetResult();
+                CollectionAssert.AreEqual(new[] { 2, 3 }, frames);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator NativeFramePresentationReportsTheUploadedFrame()
+        {
+            _animatedImage.LoadFromAnimationJson(_lottieAnimation.text, 32, 32);
+            var animation = _animatedImage.Animation;
+            if (animation.TextureUploadBackend == LottieTextureUploadBackend.ManagedTextureUpload ||
+                animation.TextureUploadBackend == LottieTextureUploadBackend.WebGLManagedTextureUpload ||
+                animation.TextureUploadBackend == LottieTextureUploadBackend.WebGLShaderConversion)
+                Assert.Ignore("This test requires a native texture upload backend.");
+
+            var frames = new List<int>();
+            _animatedImage.FramePresented.AddListener(frame => frames.Add(frame));
+            animation.DrawOneFrame(2);
+            animation.DrawOneFrame(5);
+            Assert.IsEmpty(frames);
+
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (!frames.Contains(5) && Time.realtimeSinceStartup < deadline)
+                yield return null;
+
+            Assert.IsNotEmpty(frames);
+            Assert.AreEqual(5, frames[frames.Count - 1]);
+            Assert.IsTrue(HasVisibleOutputPixel(animation.OutputTexture));
+            int count = frames.Count;
+            yield return null;
+            yield return null;
+            Assert.AreEqual(count, frames.Count);
         }
 
         [UnityTest]

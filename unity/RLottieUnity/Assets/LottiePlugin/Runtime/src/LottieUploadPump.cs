@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace LottiePlugin
@@ -7,6 +8,20 @@ namespace LottiePlugin
     {
         private static LottieUploadPump sInstance;
         private static IntPtr sRenderEventFunc = IntPtr.Zero;
+        private readonly HashSet<LottieAnimation> _frameWatches = new HashSet<LottieAnimation>();
+        private readonly List<LottieAnimation> _frameWatchSnapshot = new List<LottieAnimation>();
+
+        internal static void WatchFrameUpload(LottieAnimation animation)
+        {
+            if (sInstance != null)
+                sInstance._frameWatches.Add(animation);
+        }
+
+        internal static void ForgetFrameUpload(LottieAnimation animation)
+        {
+            if (sInstance != null)
+                sInstance._frameWatches.Remove(animation);
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         internal static void EnsureInstance()
@@ -50,6 +65,19 @@ namespace LottiePlugin
 
         private void LateUpdate()
         {
+            _frameWatchSnapshot.AddRange(_frameWatches);
+            try
+            {
+                foreach (var animation in _frameWatchSnapshot)
+                {
+                    if (_frameWatches.Contains(animation))
+                        animation.PollFrameUpload();
+                }
+            }
+            finally
+            {
+                _frameWatchSnapshot.Clear();
+            }
 #if UNITY_WEBGL && !UNITY_EDITOR && DEVELOPMENT_BUILD && LOTTIE_WEBGL_NATIVE_STATE_TRACE
             bool traceSelected = LottieWebGLNativeStateTrace.EnsureInitialized();
 #endif

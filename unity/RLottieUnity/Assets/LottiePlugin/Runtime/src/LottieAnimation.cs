@@ -2,6 +2,7 @@ using LottiePlugin.Support;
 using LottiePlugin.Utility;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -41,6 +42,16 @@ namespace LottiePlugin
         public event Action<LottieAnimation> Started;
         public event Action<LottieAnimation> Paused;
         public event Action<LottieAnimation> Stopped;
+        /// <summary>Raised after Started when playback continues from a pause.</summary>
+        public event Action<LottieAnimation> Resumed;
+        /// <summary>Raised once when non-looping playback reaches its end.</summary>
+        public event Action<LottieAnimation> Completed;
+        /// <summary>Reports how many loop boundaries were crossed in a playback update.</summary>
+        public event Action<LottieAnimation, int> LoopCompleted;
+        /// <summary>Reports a marker and how many times playback crossed its start frame.</summary>
+        public event Action<LottieAnimation, LottieMarker, int> MarkerReached;
+        /// <summary>Reports the frame submitted to the output texture. Native results arrive on a later Unity tick and may coalesce.</summary>
+        public event Action<LottieAnimation, int> FramePresented;
         internal event Action<Texture, Texture> OutputTextureReplaced;
 
         public Texture2D Texture { get; private set; }
@@ -65,6 +76,9 @@ namespace LottiePlugin
         public double DurationSeconds => _animationWrapper.duration;
         public LottieMarkerSet Markers { get; private set; }
         public bool IsPlaying { get; private set; }
+        public bool Loop { get; set; } = true;
+        internal bool HoldLastFrameOnCompletion { get; set; } = true;
+        internal bool PlaybackEnded => _restartOnPlay && !IsPlaying;
         public LottieTextureUploadBackend TextureUploadBackend { get; private set; }
         public int TargetFps
         {
@@ -130,11 +144,15 @@ namespace LottiePlugin
         private int _resolutionDivider = 1;
         private Func<bool> _visibilityEvaluator;
         private bool _asyncDrawWasCalled;
+        private int _asyncFrame;
+        private ulong _lastNativeFrameUpload;
         private bool _disposed;
         private LottieLogLevel _logLevel = LottieLogLevel.Warning;
 
-        private Action<int> DrawOneFrameCached;
-        private Action<int> DrawOneFrameAsyncPrepareCached;
+        private LottieMarker[] _playbackMarkers;
+        private bool _paused;
+        private bool _restartOnPlay;
+        private int _playbackRevision;
 
         private IntPtr _nativeTexturePtr;
 
@@ -187,8 +205,7 @@ namespace LottiePlugin
             uint scaledHeight = ApplyResolutionDivider(height, _resolutionDivider);
             CreateRenderDataTexture2DMarshalToNative(scaledWidth, scaledHeight);
             IsPlaying = true;
-            DrawOneFrameCached = DrawOneFrame;
-            DrawOneFrameAsyncPrepareCached = DrawOneFrameAsyncPrepare;
+            _playbackMarkers = Markers.Markers.OrderBy(marker => marker.FirstRenderFrame).ToArray();
             RegisterAliveInstance();
         }
 
@@ -246,6 +263,12 @@ namespace LottiePlugin
                 Started = null;
                 Paused = null;
                 Stopped = null;
+                Resumed = null;
+                Completed = null;
+                LoopCompleted = null;
+                MarkerReached = null;
+                FramePresented = null;
+                LottieUploadPump.ForgetFrameUpload(this);
                 OutputTextureReplaced = null;
             }
 
@@ -284,33 +307,65 @@ namespace LottiePlugin
         }
         public void Update(float animationSpeed = 1f)
         {
-            UpdateInternal(animationSpeed, DrawOneFrameCached, false);
+            UpdateInternal(animationSpeed, false);
         }
         public void UpdateAsync(float animationSpeed = 1f)
         {
-            UpdateInternal(animationSpeed, DrawOneFrameAsyncPrepareCached, true);
-            DrawOneFrameAsyncGetResult();
+            UpdateInternal(animationSpeed, true);
+            if (!_disposed)
+                DrawOneFrameAsyncGetResult();
         }
         public void TogglePlay()
         {
-            IsPlaying = !IsPlaying;
+            if (IsPlaying)
+                Pause();
+            else
+                Play();
         }
         public void Play()
         {
+            bool resumed = _paused;
+            int revision = ++_playbackRevision;
+            _paused = false;
             IsPlaying = true;
-            DrawOneFrame(++CurrentFrame);
+            int frame = _restartOnPlay ? 0 : CurrentFrame;
+            _restartOnPlay = false;
+            DrawOneFrame(frame);
+            if (!IsCurrentPlayback(revision))
+                return;
             Started?.Invoke(this);
+            if (!IsCurrentPlayback(revision))
+                return;
+            if (resumed)
+                Resumed?.Invoke(this);
+            else
+                NotifyMarkers(frame - 1, frame, 0, revision);
         }
         public void Pause()
         {
+            ++_playbackRevision;
+            _paused |= IsPlaying;
             IsPlaying = false;
             Paused?.Invoke(this);
         }
         public void Stop()
         {
+            StopPlayback(null);
+        }
+        internal void StopPlayback(int? displayFrame)
+        {
+            int revision = ++_playbackRevision;
             IsPlaying = false;
+            _paused = false;
+            _restartOnPlay = displayFrame.HasValue;
+            _timeSinceLastRenderCall = 0f;
+            if (_asyncDrawWasCalled)
+                PlatformDisposeAsyncDraw();
             CurrentFrame = 0;
-            Stopped?.Invoke(this);
+            if (displayFrame.HasValue)
+                DrawOneFrame(displayFrame.Value);
+            if (IsCurrentPlayback(revision))
+                Stopped?.Invoke(this);
         }
         public void DrawOneFrame(int frameNumber)
         {
@@ -359,12 +414,45 @@ namespace LottiePlugin
             }
 
             PlatformDrawOneFrameAsyncPrepare(frameNumber);
+            _asyncFrame = frameNumber;
             CurrentFrame = frameNumber;
             _asyncDrawWasCalled = true;
         }
         public void DrawOneFrameAsyncGetResult()
         {
             PlatformDrawOneFrameAsyncGetResult();
+        }
+
+        private void ReportFrameUpload(int frame, bool queued)
+        {
+            if (FramePresented == null || _disposed)
+                return;
+            if (queued)
+            {
+                LottieUploadPump.WatchFrameUpload(this);
+                return;
+            }
+
+            LottieUploadPump.ForgetFrameUpload(this);
+            FramePresented?.Invoke(this, frame);
+        }
+
+        internal void PollFrameUpload()
+        {
+            if (_disposed || FramePresented == null)
+            {
+                LottieUploadPump.ForgetFrameUpload(this);
+                return;
+            }
+
+            if (NativeBridge.LottieGetFrameUploadStatus(_animationWrapperIntPtr, out ulong snapshot) == 0)
+                LottieUploadPump.ForgetFrameUpload(this);
+            if (snapshot != 0 && snapshot != _lastNativeFrameUpload)
+            {
+                _lastNativeFrameUpload = snapshot;
+                try { FramePresented?.Invoke(this, unchecked((int)snapshot)); }
+                catch (Exception exception) { Debug.LogException(exception); }
+            }
         }
 
         private unsafe void CreateRenderDataTexture2DMarshalToNative(uint width, uint height)
@@ -389,7 +477,9 @@ namespace LottiePlugin
             PlatformCreateRenderDataTexture(width, height);
             Marshal.StructureToPtr(_lottieRenderData, _lottieRenderDataIntPtr, false);
         }
-        private void UpdateInternal(float animationSpeed, Action<int> drawOneFrameMethod, bool scheduleAsync)
+        private bool IsCurrentPlayback(int revision) => !_disposed && revision == _playbackRevision;
+
+        private void UpdateInternal(float animationSpeed, bool scheduleAsync)
         {
             bool shouldRender = !PauseIfCulled || _visibilityEvaluator == null || _visibilityEvaluator();
             if (!shouldRender)
@@ -398,44 +488,64 @@ namespace LottiePlugin
                 return;
             }
 
-            if (IsPlaying)
+            if (!IsPlaying || _frameDelta <= 0 || TotalFramesCount <= 0)
+                return;
+
+            _timeSinceLastRenderCall += Time.deltaTime * animationSpeed;
+            if (!(_timeSinceLastRenderCall >= _frameDelta) || (scheduleAsync && _asyncDrawWasCalled))
+                return;
+
+            int framesDelta = (int)Math.Min(int.MaxValue, Math.Round(_timeSinceLastRenderCall / _frameDelta));
+            int previous = CurrentFrame;
+            long next = (long)previous + framesDelta;
+            int last = (int)TotalFramesCount - 1;
+            bool completed = !Loop && next >= last;
+            if (scheduleAsync && !completed && !LottieScheduler.TryStartRender())
+                return;
+
+            int revision = _playbackRevision;
+            _timeSinceLastRenderCall = 0f;
+            if (completed)
             {
-                _timeSinceLastRenderCall += Time.deltaTime * animationSpeed;
+                IsPlaying = false;
+                _restartOnPlay = true;
+                DrawOneFrame(HoldLastFrameOnCompletion ? last : 0);
+                NotifyMarkers(previous, last, 0, revision);
+                if (IsCurrentPlayback(revision))
+                    Completed?.Invoke(this);
+                if (IsCurrentPlayback(revision))
+                    Stopped?.Invoke(this);
+                return;
             }
-            if (_timeSinceLastRenderCall >= _frameDelta)
+
+            int wraps = (int)(next / TotalFramesCount);
+            int frame = (int)(next % TotalFramesCount);
+            if (scheduleAsync)
+                DrawOneFrameAsyncPrepare(frame);
+            else
+                DrawOneFrame(frame);
+            NotifyMarkers(previous, frame, wraps, revision);
+            if (wraps > 0 && IsCurrentPlayback(revision))
+                LoopCompleted?.Invoke(this, wraps);
+        }
+
+        private void NotifyMarkers(int previous, int current, int wraps, int revision)
+        {
+            if (_playbackMarkers.Length == 0 || MarkerReached == null || !IsCurrentPlayback(revision))
+                return;
+
+            // Start immediately after the previous frame, then wrap to the
+            // beginning of the sorted list. Coalesce repeated crossings.
+            int first = 0;
+            while (first < _playbackMarkers.Length && _playbackMarkers[first].FirstRenderFrame <= previous)
+                ++first;
+            for (int i = 0; i < _playbackMarkers.Length && IsCurrentPlayback(revision); ++i)
             {
-                if (scheduleAsync && _asyncDrawWasCalled)
-                {
-                    return;
-                }
-                int framesDelta = Mathf.RoundToInt(_timeSinceLastRenderCall / (float)_frameDelta);
-                CurrentFrame += framesDelta;
-                if (CurrentFrame >= _animationWrapper.totalFrames)
-                {
-                    CurrentFrame = 0;
-                }
-                if (scheduleAsync)
-                {
-                    if (LottieScheduler.TryStartRender())
-                    {
-                        drawOneFrameMethod(CurrentFrame);
-                        _asyncDrawWasCalled = true;
-                        _timeSinceLastRenderCall = 0f;
-                    }
-                    else
-                    {
-                        _timeSinceLastRenderCall -= framesDelta * (float)_frameDelta;
-                        if (_timeSinceLastRenderCall < 0f)
-                        {
-                            _timeSinceLastRenderCall = 0f;
-                        }
-                    }
-                }
-                else
-                {
-                    drawOneFrameMethod(CurrentFrame);
-                    _timeSinceLastRenderCall = 0f;
-                }
+                LottieMarker marker = _playbackMarkers[(first + i) % _playbackMarkers.Length];
+                int frame = marker.FirstRenderFrame;
+                int crossings = wraps - (frame <= previous ? 1 : 0) + (frame <= current ? 1 : 0);
+                if (crossings > 0)
+                    MarkerReached?.Invoke(this, marker, crossings);
             }
         }
 
