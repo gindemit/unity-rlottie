@@ -116,6 +116,8 @@ void PerformUploadFor(lottie_animation_wrapper* animation)
     // upload slots until their fence/safe-frame completion signals.
     ReleaseUploadSlot(state, ctx.slotIndex);
 
+    const uint64_t sequence = (state->frameUploadSnapshot.load(std::memory_order_relaxed) >> 32) + 1;
+    state->frameUploadSnapshot.store((sequence << 32) | ctx.frameNumber, std::memory_order_release);
     state->uploadedVersion.store(requested, std::memory_order_release);
     // Close the clear-vs-publish lost-wakeup window. A publisher racing the
     // upload tail either observes uploadQueued=true, or is re-enqueued here.

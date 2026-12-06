@@ -163,6 +163,7 @@ void PublishRenderSlot(lottie_animation_wrapper* animation, lottie_render_data* 
         if (slot.owner == InstanceState::SlotOwner::Rendering)
         {
             slot.version = state->uploadVersion.fetch_add(1, std::memory_order_acq_rel) + 1;
+            slot.frameNumber = renderData->frame_number;
             slot.owner = InstanceState::SlotOwner::Ready;
             state->renderPoolChanged.notify_all();
         }
@@ -248,7 +249,7 @@ bool AcquireNewestReadySlot(InstanceState* state, UploadContext& context, uint64
     }
     InstanceState::RenderSlot& slot = state->renderSlots[newest];
     slot.owner = InstanceState::SlotOwner::Uploading;
-    context = {slot.data, slot.width, slot.height, slot.stride, newest};
+    context = {slot.data, slot.width, slot.height, slot.stride, newest, slot.frameNumber};
     return true;
 }
 
@@ -291,6 +292,25 @@ void WaitForActiveRenders(InstanceState* state)
     }
     std::unique_lock<std::mutex> lock(state->renderLifetimeMutex);
     state->renderLifetimeChanged.wait(lock, [state]() { return state->activeRenders == 0; });
+}
+
+extern "C" EXPORT_API int32_t lottie_get_frame_upload_status(
+    lottie_animation_wrapper* animation, uint64_t* snapshot)
+{
+    if (snapshot == nullptr)
+        return 0;
+    std::lock_guard<std::mutex> registryLock(gInstancesMutex);
+    auto it = gInstances.find(animation);
+    if (it == gInstances.end())
+    {
+        *snapshot = 0;
+        return 0;
+    }
+
+    const auto& state = *it->second;
+    const bool pending = state.uploadQueued.load(std::memory_order_acquire);
+    *snapshot = state.frameUploadSnapshot.load(std::memory_order_acquire);
+    return pending ? 1 : 0;
 }
 
 bool LockStateForUpload(

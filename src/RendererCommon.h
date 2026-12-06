@@ -31,6 +31,7 @@ struct UploadContext
     uint32_t height = 0;
     uint32_t stride = 0;
     int slotIndex = -1;
+    uint32_t frameNumber = 0;
 };
 
 enum class UploadResult

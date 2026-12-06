@@ -79,6 +79,7 @@ typedef struct lottie_render_data {
     bool render_skipped = false;
     void* render_pool_state = nullptr;
 #endif
+    uint32_t frame_number = 0;
 } lottie_render_data;
 
 extern "C" {
@@ -113,6 +114,10 @@ extern "C" {
 
     EXPORT_API int32_t lottie_allocate_render_data(lottie_render_data** render_data);
     EXPORT_API int32_t lottie_dispose_render_data(lottie_render_data** render_data);
+    // Returns whether an upload is still pending. The snapshot records the
+    // latest successful submission: sequence in the high word, frame in the low word.
+    EXPORT_API int32_t lottie_get_frame_upload_status(
+        lottie_animation_wrapper* animation, uint64_t* snapshot);
     
     EXPORT_API int32_t lottie_set_log_level(
         lottie_animation_wrapper* animation_wrapper,

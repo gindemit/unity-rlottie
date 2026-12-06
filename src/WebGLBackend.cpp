@@ -184,6 +184,9 @@ struct WebGLTextureState
     std::vector<uint8_t> uploadPixels;
     bool pending = false;
     bool available = false;
+    uint32_t pendingFrame = 0;
+    uint32_t uploadSequence = 0;
+    uint64_t frameUploadSnapshot = 0;
 #if defined(LOTTIE_WEBGL_NATIVE_STATE_TRACE)
     TraceRegistration traceBinding, traceLatestRegistration;
     TraceRequest tracePending, traceLatestRequest;
@@ -324,6 +327,11 @@ void UNITY_INTERFACE_API OnWebGLRenderEvent(int eventID)
     glPixelStorei(GL_UNPACK_ALIGNMENT, previousUnpackAlignment);
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture));
     state->available = error == GL_NO_ERROR;
+    if (state->available)
+    {
+        ++state->uploadSequence;
+        state->frameUploadSnapshot = (static_cast<uint64_t>(state->uploadSequence) << 32) | state->pendingFrame;
+    }
 #if defined(LOTTIE_WEBGL_NATIVE_STATE_TRACE)
     if (trace != nullptr)
     {
@@ -429,11 +437,22 @@ bool RequestTextureUploadWebGL(
         state->uploadPixels.data(),
         renderData->buffer,
         state->uploadPixels.size());
+    state->pendingFrame = renderData->frame_number;
     state->pending = true;
 #if defined(LOTTIE_WEBGL_NATIVE_STATE_TRACE)
     if (TraceArmed()) state->tracePending = {}; // A wrapper supplies the accepted request atomically below.
 #endif
     return true;
+}
+
+extern "C" EXPORT_API int32_t lottie_get_frame_upload_status(
+    lottie_animation_wrapper* animation, uint64_t* snapshot)
+{
+    if (snapshot == nullptr)
+        return 0;
+    const auto* state = FindState(animation);
+    *snapshot = state ? state->frameUploadSnapshot : 0;
+    return state && state->pending ? 1 : 0;
 }
 
 int32_t GetWebGLPendingUploadCount()

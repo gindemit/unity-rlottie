@@ -37,6 +37,7 @@ struct InstanceState
         uint32_t width = 0;
         uint32_t height = 0;
         uint32_t stride = 0;
+        uint32_t frameNumber = 0;
         uint64_t version = 0;
         uint64_t gpuUseToken = 0;
     };
@@ -57,6 +58,7 @@ struct InstanceState
     std::atomic<uint64_t> uploadVersion{0};
     std::atomic<uint64_t> requestedVersion{0};
     std::atomic<uint64_t> uploadedVersion{0};
+    std::atomic<uint64_t> frameUploadSnapshot{0};
     std::atomic<uint64_t> renderPoolExhaustionCount{0};
     std::atomic<bool> uploadQueued{false};
     int texW = 0;

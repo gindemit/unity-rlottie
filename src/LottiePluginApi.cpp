@@ -448,6 +448,7 @@ extern "C"
             render_data->height,
             render_data->bytesPerLine);
         animation_wrapper->animation->renderSync(frame_number, surface, keep_aspect_ratio);
+        render_data->frame_number = frame_number;
 #if defined(__EMSCRIPTEN__)
         // Convert BGRA to RGBA for WebGL only if requested (when not using shader conversion)
         if (convert_bgra_to_rgba)
@@ -548,6 +549,7 @@ extern "C"
             return -1;
         }
         render_data->render_pool_owner = animation_wrapper;
+        render_data->frame_number = frame_number;
         LottieLogInfo(animation_wrapper, "[Lottie] Async render future created");
         return 0;
         });
