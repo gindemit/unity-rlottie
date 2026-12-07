@@ -15,9 +15,10 @@ namespace LottiePlugin.Support
 
         internal static string ReadAnimationFile(string path, out string resourcesPath)
         {
+            if (LottieImageAssets.IsUrl(path))
+                throw new NotSupportedException("Lottie URL sources require LottieImageDownloads.LoadAsync or a custom image resolver.");
             string fullPath = Path.GetFullPath(path);
-            // rlottie concatenates this directory with asset paths verbatim.
-            resourcesPath = fullPath.Substring(0, fullPath.Length - Path.GetFileName(fullPath).Length);
+            resourcesPath = Path.GetDirectoryName(fullPath);
             byte[] bytes;
             using (var stream = File.OpenRead(fullPath))
             {

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using LottiePlugin;
 using LottiePlugin.UI;
 using UnityEngine;
@@ -23,13 +24,14 @@ public sealed class LottieSmokeController : MonoBehaviour
     private const string FpsOverlayPlayerPrefsKey = "RLottie.ShowFpsOverlay";
     private const float AnimationTimeoutSeconds = 5f;
     private const float ReadbackTimeoutSeconds = 5f;
+    private const float ImageDownloadTimeoutSeconds = 20f;
     private const int MinimumChangedFrames = 3;
     private const int DefaultLifecycleCycles = 12;
 
     [Serializable]
     private sealed class SmokeResult
     {
-        public int schemaVersion = 4;
+        public int schemaVersion = 5;
         public int completedLifecycleCycles;
         public bool passed;
         public string platform;
@@ -59,6 +61,7 @@ public sealed class LottieSmokeController : MonoBehaviour
     {
         public string Hash;
         public int VisiblePixels;
+        public Color32 Center;
     }
 
     private sealed class PixelCapture
@@ -410,6 +413,7 @@ public sealed class LottieSmokeController : MonoBehaviour
 
         yield return ValidateCalibrationColors();
         yield return ValidateSemanticColorOverrides();
+        yield return ValidateImageAssets();
         TextAsset lifecycleAsset = Resources.Load<TextAsset>("device_color_calibration_alpha");
         if (lifecycleAsset == null)
         {
@@ -604,6 +608,69 @@ public sealed class LottieSmokeController : MonoBehaviour
             stroke?.Dispose();
             batched?.Dispose();
         }
+    }
+
+    private IEnumerator ValidateImageAssets()
+    {
+        const string checkName = "externalImageMatchesEmbedded";
+        const string relativePath = "LottieImageSmoke/animation.json";
+        TextAsset original = Resources.Load<TextAsset>("image_smoke_embedded");
+        if (original == null)
+        {
+            Record(checkName, false, "Missing image_smoke_embedded resource.");
+            yield break;
+        }
+
+        using (var cancellation = new CancellationTokenSource())
+        {
+            var download = LottieImageDownloads.LoadStreamingAssetAsync(relativePath, cancellation.Token);
+            float deadline = Time.realtimeSinceStartup + ImageDownloadTimeoutSeconds;
+            while (!download.IsCompleted && Time.realtimeSinceStartup < deadline)
+                yield return null;
+
+            if (!download.IsCompleted)
+            {
+                cancellation.Cancel();
+                Record(checkName, false, "Timed out loading " + relativePath + ".");
+                yield break;
+            }
+            if (download.IsCanceled || download.IsFaulted)
+            {
+                Record(checkName, false, download.Exception?.GetBaseException().Message ?? "Image download cancelled.");
+                yield break;
+            }
+
+            using (var embedded = LottieAnimation.LoadFromJsonData(original.text, string.Empty, 32, 32))
+            using (var external = LottieAnimation.LoadFromJsonData(download.Result, string.Empty, 32, 32))
+            {
+                var baseline = new PixelCapture();
+                var result = new PixelCapture();
+                yield return CaptureImageFrame(embedded, baseline);
+                yield return CaptureImageFrame(external, result);
+                Color32 center = baseline.Signature.Center;
+                bool rendersGreen = center.r <= 3 && center.g >= 252 && center.b <= 3 && center.a >= 252 &&
+                    baseline.Signature.VisiblePixels > 16;
+                bool passed = rendersGreen && baseline.Succeeded && result.Succeeded &&
+                    baseline.Signature.Hash == result.Signature.Hash;
+                Record(checkName, passed, baseline.Error ?? result.Error ??
+                    ("center=" + center + ", backend=" + external.TextureUploadBackend + ", " +
+                     DescribeTransition(baseline.Signature, result.Signature)));
+            }
+        }
+    }
+
+    private static IEnumerator CaptureImageFrame(LottieAnimation animation, PixelCapture capture)
+    {
+        animation.DrawOneFrame(0);
+        float deadline = Time.realtimeSinceStartup + AnimationTimeoutSeconds;
+        do
+        {
+            yield return new WaitForEndOfFrame();
+            yield return CaptureTexture(animation.OutputTexture, animation.TextureUploadBackend, capture);
+            if (!capture.Succeeded || capture.Signature.VisiblePixels > 16)
+                yield break;
+        }
+        while (Time.realtimeSinceStartup < deadline);
     }
 
     private IEnumerator ValidateAsyncFrame(string json, LottieTextureUploadBackend expectedBackend)
@@ -813,7 +880,8 @@ public sealed class LottieSmokeController : MonoBehaviour
             signature = new PixelSignature
             {
                 Hash = hash.ToString("x16", CultureInfo.InvariantCulture),
-                VisiblePixels = visiblePixels
+                VisiblePixels = visiblePixels,
+                Center = pixels[32 * 64 + 32]
             };
             return true;
         }
@@ -992,7 +1060,8 @@ public sealed class LottieSmokeController : MonoBehaviour
             signature = new PixelSignature
             {
                 Hash = hash.ToString("x16", CultureInfo.InvariantCulture),
-                VisiblePixels = visiblePixels
+                VisiblePixels = visiblePixels,
+                Center = pixels[height / 2 * width + width / 2]
             };
             return true;
         }
@@ -1042,10 +1111,12 @@ public sealed class LottieSmokeController : MonoBehaviour
                 }
             }
 
+            int center = (texture.height / 2 * texture.width + texture.width / 2) * 4;
             signature = new PixelSignature
             {
                 Hash = hash.ToString("x16", CultureInfo.InvariantCulture),
-                VisiblePixels = visiblePixels
+                VisiblePixels = visiblePixels,
+                Center = new Color32(pixels[center], pixels[center + 1], pixels[center + 2], pixels[center + 3])
             };
             return true;
         }

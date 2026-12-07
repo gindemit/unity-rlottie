@@ -185,7 +185,8 @@ namespace LottiePlugin
             try
             {
                 var source = new LottieMarkerSet.ValidatedSource(jsonData);
-                _animationWrapper = NativeBridge.LoadFromData(jsonData, resourcesPath, out _animationWrapperIntPtr);
+                string preparedJson = LottieImageAssets.PrepareLocal(jsonData, source.ImageSlots, resourcesPath);
+                _animationWrapper = NativeBridge.LoadFromData(preparedJson, string.Empty, out _animationWrapperIntPtr);
                 Markers = source.MapFrames(_animationWrapper.totalFrames, () => _disposed);
                 CompleteConstruction(width, height, options);
             }

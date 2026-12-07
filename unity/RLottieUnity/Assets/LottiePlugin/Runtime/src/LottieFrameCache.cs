@@ -134,13 +134,13 @@ namespace LottiePlugin
             try
             {
                 _rasterizer = LottieCpuRasterizer.LoadFromJsonData(jsonData, resourcesPath,
-                    options.Width, options.Height, _options.ColorOverrides);
+                    options.Width, options.Height, _options.ColorOverrides, out string preparedJson);
                 _preflight = BuildPreflight(_rasterizer.Markers, _options);
                 _pixels = new NativeArray<byte>(_rasterizer.ByteCount, Allocator.Persistent,
                     NativeArrayOptions.UninitializedMemory);
                 if (_options.Preparation == LottieFramePreparation.Parallel)
                 {
-                    try { _batch = batchFactory == null ? _pool.CreateBatch(jsonData, resourcesPath, _options) : batchFactory(); }
+                    try { _batch = batchFactory == null ? _pool.CreateBatch(preparedJson, string.Empty, _options) : batchFactory(); }
                     catch (Exception error) when (LottieRasterBatch.CanFallBack(error)) { FallBack(error); }
                 }
             }

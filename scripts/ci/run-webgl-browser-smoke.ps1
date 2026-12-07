@@ -144,6 +144,6 @@ $result = $json | ConvertFrom-Json
 $expectedApi = if ($WebGLVersion -eq '1') { 'OpenGLES2' } else { 'OpenGLES3' }
 Assert-LottieSmokeResult -Result $result -Platform WebGL `
     -ExpectedGraphicsApi $expectedApi -ExpectedUploadBackend NativeWebGL `
-    -MinimumSchemaVersion 3 -RequiredCheckNames @('exactColorCalibration') -RequireNativeUpload
+    -MinimumSchemaVersion 5 -RequiredCheckNames @('exactColorCalibration') -RequireNativeUpload
 
 Write-Output "WebGL $WebGLVersion browser smoke passed: $browserLog"

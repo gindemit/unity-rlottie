@@ -29,6 +29,7 @@ namespace LottiePlugin.UI.Editor
         private AnimatedImage _image;
         private LottieAnimation Animation => _image.Animation;
         private string _animationInfoBoxText;
+        private string _previewError;
 
         private void OnEnable()
         {
@@ -50,7 +51,7 @@ namespace LottiePlugin.UI.Editor
             _stopOnLastFrame = serializedObject.FindProperty("_stopOnLastFrame");
             _logLevel = serializedObject.FindProperty("_logLevel");
 
-            CreatePreview(_image);
+            _previewError = CreatePreview(_image);
             UpdateTheAnimationInfoBoxText();
         }
         public override void OnInspectorGUI()
@@ -63,7 +64,11 @@ namespace LottiePlugin.UI.Editor
             {
                 RebuildPreviews();
             }
-            if (Animation == null && !serializedObject.isEditingMultipleObjects &&
+            if (_previewError != null)
+            {
+                EditorGUILayout.HelpBox(_previewError, MessageType.Error);
+            }
+            else if (Animation == null && !serializedObject.isEditingMultipleObjects &&
                 _image.AnimationJson == null)
             {
                 EditorGUILayout.HelpBox("You must have a lottie json in order to use the animated image.", MessageType.Error);
@@ -114,22 +119,19 @@ namespace LottiePlugin.UI.Editor
         private void RebuildPreviews()
         {
             serializedObject.ApplyModifiedProperties();
+            _previewError = null;
             foreach (AnimatedImage image in targets)
             {
                 image.DisposeLottieAnimation();
-                CreatePreview(image);
+                string error = CreatePreview(image);
+                if (_previewError == null) _previewError = error;
             }
             UpdateTheAnimationInfoBoxText();
         }
-        private static void CreatePreview(AnimatedImage image)
+        private static string CreatePreview(AnimatedImage image)
         {
-            if (image.Animation != null) return;
-            if (AnimationInspector.HasEmptyAsset(image.AnimationJson))
-            {
-                Debug.LogError("The selected animation JSON is empty.", image);
-                return;
-            }
-            image.CreateIfNeededAndReturnLottieAnimation()?.DrawOneFrame(0);
+            return image.Animation != null ? null :
+                AnimationInspector.CreatePreview(image.AnimationJson, image.CreateIfNeededAndReturnLottieAnimation);
         }
         private void UpdateTheAnimationInfoBoxText()
         {

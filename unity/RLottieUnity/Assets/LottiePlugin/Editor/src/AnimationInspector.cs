@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System;
+using System.IO;
 using UnityEngine;
 
 namespace LottiePlugin.UI.Editor
@@ -15,6 +16,24 @@ namespace LottiePlugin.UI.Editor
         internal static bool HasEmptyAsset(TextAsset asset)
         {
             return asset != null && string.IsNullOrEmpty(asset.text);
+        }
+
+        internal static string CreatePreview(TextAsset asset, Func<LottieAnimation> load)
+        {
+            if (HasEmptyAsset(asset))
+                return "The selected animation JSON is empty.";
+
+            try
+            {
+                load()?.DrawOneFrame(0);
+                return null;
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException ||
+                error is FormatException || error is NotSupportedException || error is ArgumentException ||
+                error is InvalidOperationException)
+            {
+                return error.Message;
+            }
         }
 
         internal static string FormatInfo(LottieAnimation animation, float speed)

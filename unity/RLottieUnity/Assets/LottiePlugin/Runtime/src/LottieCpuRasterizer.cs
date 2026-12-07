@@ -40,7 +40,7 @@ namespace LottiePlugin
         }
 
         private LottieCpuRasterizer(string jsonData, string resourcesPath, int width, int height,
-            IReadOnlyList<LottieColorOverride> colorOverrides)
+            IReadOnlyList<LottieColorOverride> colorOverrides, out string preparedJson)
         {
             ValidateDimensions(width, height);
             Width = width;
@@ -48,7 +48,8 @@ namespace LottiePlugin
             try
             {
                 var source = new LottieMarkerSet.ValidatedSource(jsonData);
-                _wrapper = NativeBridge.LoadFromData(jsonData, resourcesPath, out _animation);
+                preparedJson = LottieImageAssets.PrepareLocal(jsonData, source.ImageSlots, resourcesPath);
+                _wrapper = NativeBridge.LoadFromData(preparedJson, string.Empty, out _animation);
                 Markers = source.MapFrames(_wrapper.totalFrames, () => _disposed);
                 if (colorOverrides != null)
                     ApplyColorOverrides(colorOverrides);
@@ -66,7 +67,13 @@ namespace LottiePlugin
             int width, int height, IReadOnlyList<LottieColorOverride> colorOverrides = null)
         {
             if (string.IsNullOrEmpty(jsonData)) throw new ArgumentException("Lottie JSON is required.", nameof(jsonData));
-            return new LottieCpuRasterizer(jsonData, resourcesPath, width, height, colorOverrides);
+            return LoadFromJsonData(jsonData, resourcesPath, width, height, colorOverrides, out _);
+        }
+
+        internal static LottieCpuRasterizer LoadFromJsonData(string jsonData, string resourcesPath,
+            int width, int height, IReadOnlyList<LottieColorOverride> colorOverrides, out string preparedJson)
+        {
+            return new LottieCpuRasterizer(jsonData, resourcesPath, width, height, colorOverrides, out preparedJson);
         }
 
         public static LottieCpuRasterizer LoadFromJsonFile(string path, int width, int height,
@@ -74,7 +81,7 @@ namespace LottiePlugin
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentException("A Lottie JSON path is required.", nameof(path));
             string json = FilesHelper.ReadAnimationFile(path, out string resourcesPath);
-            return new LottieCpuRasterizer(json, resourcesPath, width, height, colorOverrides);
+            return LoadFromJsonData(json, resourcesPath, width, height, colorOverrides);
         }
 
         public void SetFillColor(string keyPath, UnityEngine.Color color)

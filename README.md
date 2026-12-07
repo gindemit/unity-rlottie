@@ -95,6 +95,12 @@ and sorting. The component uses an unlit material
 that blends RLottie's premultiplied alpha. If you supply a custom material, use a
 shader that accepts premultiplied-alpha sprite textures.
 
+### Play Lottie animations with images
+
+Use **Assets > Lottie > Create Image-Ready Copy** to import a JSON export with
+separate PNG or JPEG files. For file, StreamingAssets, or downloaded animations,
+see the [image assets guide](docs/lottie-image-assets.md).
+
 To load an animation from code, call `AnimatedSprite.LoadFromAnimationJson` and
 then `Play()`. `Pause()` holds the current frame and `Stop()` returns to frame zero.
 

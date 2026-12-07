@@ -122,6 +122,11 @@ $current = New-SmokeResult -Checks @(
 $current.schemaVersion = 4
 $current | Add-Member -NotePropertyName completedLifecycleCycles -NotePropertyValue 12
 Assert-LottieSmokeResult -Result $current -Platform Android -MinimumSchemaVersion 4 -ExpectedLifecycleCycles 12
+Assert-Throws { Assert-LottieSmokeResult -Result $current -Platform WebGL -MinimumSchemaVersion 5 } 'outdated schema'
+$current.schemaVersion = 5
+Assert-Throws { Assert-LottieSmokeResult -Result $current -Platform WebGL -MinimumSchemaVersion 5 } "missing required check 'externalImageMatchesEmbedded'"
+$current.checks += [pscustomobject]@{ name = 'externalImageMatchesEmbedded'; passed = $true; details = 'ok' }
+Assert-LottieSmokeResult -Result $current -Platform WebGL -MinimumSchemaVersion 5
 Assert-Throws { Assert-LottieSmokeResult -Result $current -Platform Android -ExpectedLifecycleCycles 24 } 'expected 24'
 $current.completedLifecycleCycles = '12'
 Assert-Throws { Assert-LottieSmokeResult -Result $current -Platform Android -ExpectedLifecycleCycles 12 } 'expected 12'

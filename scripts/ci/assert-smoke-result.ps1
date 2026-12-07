@@ -47,6 +47,9 @@ function Assert-LottieSmokeResult {
             'animationLifecycleStress', 'asyncFrameMatchesSync', 'disposedOutputTexturesReleased'
         )
     }
+    if ($MinimumSchemaVersion -ge 5 -or [int] $Result.schemaVersion -ge 5) {
+        $RequiredCheckNames = @($RequiredCheckNames) + 'externalImageMatchesEmbedded'
+    }
     foreach ($requiredCheckName in @($RequiredCheckNames | Where-Object { $_ })) {
         if (-not $seen.ContainsKey($requiredCheckName)) {
             throw "$Platform smoke result is missing required check '$requiredCheckName'."

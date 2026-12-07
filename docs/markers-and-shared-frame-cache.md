@@ -34,11 +34,10 @@ directory supplies the base for relative image assets. Replacing a document
 at its path takes effect on the next load. Repeated loads of an unchanged file
 parse the native model each time and bypass the native file loader's path cache.
 
-The packaged Windows decoder can leave relative external images transparent.
-Its native path check retains a trailing separator when canonicalizing the base
-directory, then expects a second separator before the child filename. Embedded
-PNG images render on Windows. The Android runtime suite checks both managed file
-APIs against a PNG in a sibling `images` directory.
+The Unity loaders resolve relative PNG and JPEG images before native
+rasterization. The prepared animation also works with the browser's parallel
+frame preparation path. See [Images in Lottie animations](lottie-image-assets.md)
+for editor import, streaming sources, and custom asset resolution.
 
 `LottieMarkerSet.Parse(json, totalFramesCount)` is also available when marker
 metadata is needed without retaining an animation-owned marker set. Parsing is

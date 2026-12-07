@@ -9,6 +9,15 @@ namespace LottiePlugin.Tests.Runtime
 {
     public sealed class LottieCpuAndFrameCacheTests
     {
+        private const string GreenPng = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAFklEQVR4nGNg+E8hHDVg1IBRA4aLAQAxtf4QMNSIagAAAABJRU5ErkJggg==";
+        private const string ExternalImageJson = "{\"v\":\"5.7.4\",\"fr\":30,\"ip\":0,\"op\":2,\"w\":16,\"h\":16," +
+            "\"assets\":[{\"id\":\"pixel\",\"w\":16,\"h\":16,\"u\":\"images/\",\"p\":\"green.png\",\"e\":0}]," +
+            "\"markers\":[{\"cm\":\"image\",\"tm\":0,\"dr\":2}]," +
+            "\"layers\":[{\"ty\":2,\"refId\":\"pixel\",\"ind\":1,\"ip\":0,\"op\":2,\"st\":0," +
+            "\"ks\":{\"o\":{\"a\":0,\"k\":100},\"r\":{\"a\":0,\"k\":0},\"p\":{\"a\":0,\"k\":[0,0]}," +
+            "\"a\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[100,100]}}}]}";
+        private static readonly Color32 ExpectedGreen = new Color32(0, 255, 0, 255);
+
         [Test]
         public void LiveAndCpuLoadersValidateJsonStructureBeforeNativeParsing()
         {
@@ -98,49 +107,82 @@ namespace LottiePlugin.Tests.Runtime
             finally { File.Delete(path); }
         }
 
-#if UNITY_ANDROID && !UNITY_EDITOR
-        [Test]
-        public void FileLoadersRenderExternalPngRelativeToJsonDirectory()
+        [TestCase("")]
+        [TestCase("images/")]
+        public void FileAndDataLoadersRenderExternalPngRelativeToAssetDirectory(string imageDirectory)
         {
-            // A solid green 16x16 PNG. The PNG and JSON share a temporary
-            // directory so that neither Unity Resources nor the cwd can supply it.
-            const string greenPng = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAFklEQVR4nGNg+E8hHDVg1IBRA4aLAQAxtf4QMNSIagAAAABJRU5ErkJggg==";
-            const string json = "{\"v\":\"5.7.4\",\"fr\":30,\"ip\":0,\"op\":2,\"w\":16,\"h\":16," +
-                "\"assets\":[{\"id\":\"pixel\",\"w\":16,\"h\":16,\"u\":\"images/\",\"p\":\"green.png\",\"e\":0}]," +
-                "\"markers\":[{\"cm\":\"image\",\"tm\":0,\"dr\":2}]," +
-                "\"layers\":[{\"ty\":2,\"refId\":\"pixel\",\"ind\":1,\"ip\":0,\"op\":2,\"st\":0," +
-                "\"ks\":{\"o\":{\"a\":0,\"k\":100},\"r\":{\"a\":0,\"k\":0},\"p\":{\"a\":0,\"k\":[0,0]}," +
-                "\"a\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[100,100]}}}]}";
+            string json = ExternalImageJson.Replace("\"images/\"", "\"" + imageDirectory + "\"");
             string directory = Path.Combine(Application.temporaryCachePath, Guid.NewGuid().ToString());
-            string images = Path.Combine(directory, "images");
+            string images = Path.Combine(directory, imageDirectory);
             string pngPath = Path.Combine(images, "green.png");
             string jsonPath = Path.Combine(directory, "animation.json");
             Directory.CreateDirectory(images);
             try
             {
-                File.WriteAllBytes(pngPath, Convert.FromBase64String(greenPng));
+                File.WriteAllBytes(pngPath, Convert.FromBase64String(GreenPng));
                 File.WriteAllText(jsonPath, json);
-                AssertFileFrame(jsonPath, "image", new Color32(0, 255, 0, 255));
+                AssertFileFrame(jsonPath, "image", ExpectedGreen);
+                AssertDataFrame(json, directory);
             }
             finally
             {
                 File.Delete(jsonPath);
                 File.Delete(pngPath);
-                Directory.Delete(images);
+                if (imageDirectory.Length > 0) Directory.Delete(images);
                 Directory.Delete(directory);
             }
         }
-#endif
+
+        [Test]
+        public void DataLoadersRenderOriginalEmbeddedImage()
+        {
+            string json = ExternalImageJson.Replace("\"p\":\"green.png\",\"e\":0",
+                "\"p\":\"data:image/png;base64," + GreenPng + "\",\"e\":1");
+            AssertDataFrame(json, string.Empty);
+        }
+
+        [Test]
+        public void DataLoadersRenderImageFromCustomResolver()
+        {
+            int calls = 0;
+            string json = LottieImageAssets.Prepare(ExternalImageJson, reference =>
+            {
+                calls++;
+                Assert.AreEqual("pixel", reference.Id);
+                Assert.AreEqual("green.png", reference.FileName);
+                Assert.AreEqual("images/green.png", reference.RelativePath);
+                return Convert.FromBase64String(GreenPng);
+            });
+            Assert.AreEqual(1, calls);
+            AssertDataFrame(json, string.Empty);
+        }
 
         private static void AssertFileFrame(string path, string marker, Color32 expected)
+        {
+            AssertFrame(
+                options => LottieAnimation.LoadFromJsonFile(path, 16, 16, options),
+                () => LottieCpuRasterizer.LoadFromJsonFile(path, 16, 16),
+                marker, expected);
+        }
+
+        private static void AssertDataFrame(string json, string directory)
+        {
+            AssertFrame(
+                options => LottieAnimation.LoadFromJsonData(json, directory, 16, 16, options),
+                () => LottieCpuRasterizer.LoadFromJsonData(json, directory, 16, 16),
+                "image", ExpectedGreen);
+        }
+
+        private static void AssertFrame(Func<LottieAnimationOptions, LottieAnimation> liveLoader,
+            Func<LottieCpuRasterizer> cpuLoader, string marker, Color32 expected)
         {
             var options = new LottieAnimationOptions { UseManagedTextureUpload = true };
             var previousConversion = LottieWebGLSettings.ColorConversionMode;
             try
             {
                 LottieWebGLSettings.ColorConversionMode = WebGLColorConversionMode.Native;
-                using (var live = LottieAnimation.LoadFromJsonFile(path, 16, 16, options))
-                using (var cpu = LottieCpuRasterizer.LoadFromJsonFile(path, 16, 16))
+                using (var live = liveLoader(options))
+                using (var cpu = cpuLoader())
                 using (var pixels = new NativeArray<byte>(cpu.ByteCount, Allocator.Temp))
                 {
                     live.DrawMarkerFrame(marker, 0);

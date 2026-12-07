@@ -29,6 +29,7 @@ namespace LottiePlugin.UI.Editor
         private int LastFrame => AnimationInspector.LastFrameIndex(Animation?.TotalFramesCount ?? 0);
         private ReorderableList _statesList;
         private string _animationInfoBoxText;
+        private string _previewError;
 
         protected override void OnEnable()
         {
@@ -48,7 +49,7 @@ namespace LottiePlugin.UI.Editor
             m_InteractableProperty = serializedObject.FindProperty("m_Interactable");
             m_NavigationProperty = serializedObject.FindProperty("m_Navigation");
 
-            CreatePreview(_button);
+            _previewError = CreatePreview(_button);
             UpdateTheAnimationInfoBoxText();
 
             _statesList = new ReorderableList(serializedObject, _statesProperty, true, true, true, true)
@@ -96,7 +97,11 @@ namespace LottiePlugin.UI.Editor
                 }
                 SetStateValuesAtIndex(1, "End", lastFrame);
             }
-            if (Animation == null && !serializedObject.isEditingMultipleObjects &&
+            if (_previewError != null)
+            {
+                EditorGUILayout.HelpBox(_previewError, MessageType.Error);
+            }
+            else if (Animation == null && !serializedObject.isEditingMultipleObjects &&
                 _button.AnimationJson == null)
             {
                 EditorGUILayout.HelpBox("You must have a lottie json in order to use the animated button.", MessageType.Error);
@@ -140,11 +145,13 @@ namespace LottiePlugin.UI.Editor
                         button.RawImage.texture = null;
                 }
                 serializedObject.ApplyModifiedProperties();
+                _previewError = null;
                 foreach (AnimatedButton button in targets)
                 {
                     if (button.RawImage != null)
                     {
-                        CreatePreview(button);
+                        string error = CreatePreview(button);
+                        if (_previewError == null) _previewError = error;
                         button.SetTextureToTheTargetRawImage();
                     }
                 }
@@ -165,22 +172,19 @@ namespace LottiePlugin.UI.Editor
         private void RebuildPreviews()
         {
             serializedObject.ApplyModifiedProperties();
+            _previewError = null;
             foreach (AnimatedButton button in targets)
             {
                 button.DisposeLottieAnimation();
-                CreatePreview(button);
+                string error = CreatePreview(button);
+                if (_previewError == null) _previewError = error;
             }
             UpdateTheAnimationInfoBoxText();
         }
-        private static void CreatePreview(AnimatedButton button)
+        private static string CreatePreview(AnimatedButton button)
         {
-            if (button.Animation != null) return;
-            if (AnimationInspector.HasEmptyAsset(button.AnimationJson))
-            {
-                Debug.LogError("The selected animation JSON is empty.", button);
-                return;
-            }
-            button.CreateIfNeededAndReturnLottieAnimation()?.DrawOneFrame(0);
+            return button.Animation != null ? null :
+                AnimationInspector.CreatePreview(button.AnimationJson, button.CreateIfNeededAndReturnLottieAnimation);
         }
         private void UpdateTheAnimationInfoBoxText()
         {

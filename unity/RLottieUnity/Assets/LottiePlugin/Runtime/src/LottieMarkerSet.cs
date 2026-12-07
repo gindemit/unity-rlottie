@@ -80,10 +80,19 @@ namespace LottiePlugin
                 return new LottieMarkerSet(document, ownerDisposed);
             }
 
+            internal LottieImageAssets.ImageSlot[] ImageSlots => _cached?.ImageSlots ?? GetImageSlots(_metadata);
+
+            internal static LottieImageAssets.ImageSlot[] GetImageSlots(Dictionary<string, object> metadata)
+            {
+                return metadata.TryGetValue("assets", out object assets)
+                    ? (LottieImageAssets.ImageSlot[])assets : Array.Empty<LottieImageAssets.ImageSlot>();
+            }
+
             private static Dictionary<string, object> ReadMetadata(string json)
             {
-                var root = JsonSubsetParser.Parse(json) as Dictionary<string, object>;
+                var root = JsonSubsetParser.Parse(json, out var imageSlots) as Dictionary<string, object>;
                 if (root == null) throw new FormatException("The Lottie document root must be an object.");
+                if (imageSlots != null) root.Add("assets", imageSlots.ToArray());
                 return root;
             }
         }
@@ -136,7 +145,8 @@ namespace LottiePlugin
                     });
                 }
             }
-            return new ParsedDocument(totalFramesCount, frameRate, inPoint, markers);
+            return new ParsedDocument(totalFramesCount, frameRate, inPoint, markers,
+                ValidatedSource.GetImageSlots(root));
         }
 
         public bool TryGet(string name, out LottieMarker marker)
@@ -185,12 +195,15 @@ namespace LottiePlugin
             public readonly double InPoint;
             public readonly ReadOnlyCollection<LottieMarker> Markers;
             public readonly Dictionary<string, LottieMarker> ByName;
+            public readonly LottieImageAssets.ImageSlot[] ImageSlots;
 
-            public ParsedDocument(long totalFramesCount, double frameRate, double inPoint, List<LottieMarker> markers)
+            public ParsedDocument(long totalFramesCount, double frameRate, double inPoint, List<LottieMarker> markers,
+                LottieImageAssets.ImageSlot[] imageSlots)
             {
                 TotalFramesCount = totalFramesCount;
                 FrameRate = frameRate;
                 InPoint = inPoint;
+                ImageSlots = imageSlots;
                 Markers = new ReadOnlyCollection<LottieMarker>(markers);
                 ByName = new Dictionary<string, LottieMarker>(StringComparer.Ordinal);
                 foreach (LottieMarker marker in markers)
@@ -232,7 +245,7 @@ namespace LottiePlugin
             return (int)value;
         }
 
-        // Validate the complete document, but materialize only marker metadata. Scratch
+        // Validate the complete document, but materialize only markers and external image references. Scratch
         // key sets are reused by object depth; skipped shape trees retain no DOM objects.
         // No Span APIs: this path also runs in Unity 2019.4.
         private sealed class JsonSubsetParser
@@ -241,20 +254,22 @@ namespace LottiePlugin
             // collision families without changing decoded-key equality or JSON results.
             private static readonly ulong sKeyHashSeed = ((ulong)(uint)Guid.NewGuid().GetHashCode() << 32) |
                 (uint)Guid.NewGuid().GetHashCode();
-            private enum Selection { Skip, Root, Scalar, Markers, Marker }
+            private enum Selection { Skip, Root, Scalar, Markers, Marker, Assets, Asset }
             private const int MAX_CONTAINER_DEPTH = 128;
             private readonly string _text;
             private readonly List<HashSet<KeyToken>> _keys = new List<HashSet<KeyToken>>();
             private readonly List<KeyToken> _activeKeys = new List<KeyToken>();
+            private List<LottieImageAssets.ImageSlot> _imageSlots;
             private int _position, _objectDepth;
             private JsonSubsetParser(string text) { _text = text; }
 
-            public static object Parse(string text)
+            public static object Parse(string text, out List<LottieImageAssets.ImageSlot> imageSlots)
             {
                 var parser = new JsonSubsetParser(text);
                 object value = parser.ReadValue(Selection.Root, 0);
                 parser.SkipWhiteSpace();
                 if (parser._position != text.Length) throw parser.Error("Unexpected trailing JSON content.");
+                imageSlots = parser._imageSlots;
                 return value;
             }
 
@@ -283,6 +298,7 @@ namespace LottiePlugin
             {
                 bool keep = selection == Selection.Root || selection == Selection.Marker;
                 var result = keep ? new Dictionary<string, object>(StringComparer.Ordinal) : null;
+                AssetFields image = default;
                 int depth = _objectDepth++;
                 if (depth == _keys.Count) _keys.Add(new HashSet<KeyToken>());
                 HashSet<KeyToken> keys = _keys[depth];
@@ -307,6 +323,7 @@ namespace LottiePlugin
                             else if (key.Is("ip")) field = "ip";
                             else if (key.Is("op")) field = "op";
                             else if (key.Is("markers")) { field = "markers"; child = Selection.Markers; }
+                            else if (key.Is("assets")) child = Selection.Assets;
                         }
                         else if (selection == Selection.Marker)
                         {
@@ -315,10 +332,15 @@ namespace LottiePlugin
                             else if (key.Is("dr")) field = "dr";
                         }
                         if (field != null && child == Selection.Skip) child = Selection.Scalar;
-                        object value = ReadValue(child, containerDepth);
+                        object value = selection == Selection.Asset
+                            ? ReadAssetField(key, containerDepth, ref image) : ReadValue(child, containerDepth);
                         if (field != null) result.Add(field, value);
                         SkipWhiteSpace();
-                        if (Take('}')) return result;
+                        if (Take('}'))
+                        {
+                            if (selection == Selection.Asset) RecordImage(image, _position - 1);
+                            return result;
+                        }
                         if (!Take(',')) throw Error("Expected ',' or '}'.");
                     }
                 }
@@ -332,6 +354,80 @@ namespace LottiePlugin
                 }
             }
 
+            private struct AssetFields
+            {
+                public KeyToken FileName;
+                public bool HasFileName, IsPrecomp;
+                public string Id, Directory;
+                public int FileStart, FileEnd, DirectoryStart, DirectoryEnd, EmbeddedStart, EmbeddedEnd;
+                public object Embedded;
+            }
+
+            private object ReadAssetField(KeyToken key, int containerDepth, ref AssetFields asset)
+            {
+                if (key.Is("p"))
+                {
+                    SkipWhiteSpace();
+                    if (_position < _text.Length && _text[_position] == '"')
+                    {
+                        asset.FileStart = _position;
+                        asset.FileName = ReadStringToken();
+                        asset.FileEnd = _position;
+                        asset.HasFileName = true;
+                        return null;
+                    }
+                }
+                else if (key.Is("layers")) asset.IsPrecomp = true;
+                else if (key.Is("id"))
+                {
+                    object id = ReadValue(Selection.Scalar, containerDepth);
+                    asset.Id = Convert.ToString(id, CultureInfo.InvariantCulture);
+                    return null;
+                }
+                else if (key.Is("u"))
+                {
+                    SkipWhiteSpace();
+                    asset.DirectoryStart = _position;
+                    asset.Directory = ReadValue(Selection.Scalar, containerDepth) as string;
+                    asset.DirectoryEnd = _position;
+                    return null;
+                }
+                else if (key.Is("e"))
+                {
+                    SkipWhiteSpace();
+                    asset.EmbeddedStart = _position;
+                    asset.Embedded = ReadValue(Selection.Scalar, containerDepth);
+                    asset.EmbeddedEnd = _position;
+                    return null;
+                }
+                return ReadValue(Selection.Skip, containerDepth);
+            }
+
+            private void RecordImage(AssetFields image, int objectEnd)
+            {
+                if (!image.HasFileName || image.IsPrecomp || image.FileName.Is("")) return;
+                bool dataUri = image.FileName.StartsWith("data:");
+                if (image.EmbeddedStart != 0 && (!(image.Embedded is double flag) ||
+                    (flag != 0 && flag != 1)))
+                    throw Error("Lottie image '" + image.Id + "' needs 0 (external) or 1 (embedded) in 'e'.");
+                if (image.Embedded is double embedded && embedded == 1)
+                {
+                    if (!dataUri || (!image.FileName.PayloadStartsWith("iVBORw0KGgo") &&
+                        !image.FileName.PayloadStartsWith("/9j/")))
+                        throw new NotSupportedException("Embedded Lottie image '" + image.Id +
+                            "' needs a PNG or JPEG base64 data URI in 'p'.");
+                    return;
+                }
+                if (dataUri)
+                    throw Error("Lottie image '" + image.Id + "' uses a data URI and needs 'e' set to 1.");
+
+                if (_imageSlots == null) _imageSlots = new List<LottieImageAssets.ImageSlot>();
+                _imageSlots.Add(new LottieImageAssets.ImageSlot(
+                    new LottieImageReference(image.Id, image.Directory, image.FileName.Materialize()),
+                    image.FileStart, image.FileEnd, image.DirectoryStart, image.DirectoryEnd,
+                    image.EmbeddedStart, image.EmbeddedEnd, objectEnd));
+            }
+
             private List<object> ReadArray(Selection selection, int containerDepth)
             {
                 bool keep = selection == Selection.Markers;
@@ -340,7 +436,8 @@ namespace LottiePlugin
                 if (Take(']')) return result;
                 while (true)
                 {
-                    object value = ReadValue(keep ? Selection.Marker : Selection.Skip, containerDepth);
+                    object value = ReadValue(keep ? Selection.Marker :
+                        selection == Selection.Assets ? Selection.Asset : Selection.Skip, containerDepth);
                     if (keep) result.Add(value);
                     SkipWhiteSpace();
                     if (Take(']')) return result;
@@ -373,6 +470,25 @@ namespace LottiePlugin
                     while (position < _end && index < field.Length)
                         if (Next(_text, ref position) != field[index++]) return false;
                     return position == _end && index == field.Length;
+                }
+                public bool StartsWith(string prefix)
+                {
+                    int position = _start;
+                    foreach (char character in prefix)
+                        if (position == _end || Next(_text, ref position) != character) return false;
+                    return true;
+                }
+                public bool PayloadStartsWith(string prefix)
+                {
+                    int position = _start;
+                    while (position < _end)
+                        if (Next(_text, ref position) == ',')
+                        {
+                            foreach (char character in prefix)
+                                if (position == _end || Next(_text, ref position) != character) return false;
+                            return true;
+                        }
+                    return false;
                 }
                 public string Materialize()
                 {

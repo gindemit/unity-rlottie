@@ -18,6 +18,16 @@ namespace LottiePlugin.Tests.Editor
         }
 
         [Test]
+        public void PreviewShowsImageInputErrorsAndSurfacesMissingNativeSymbols()
+        {
+            const string missingImage = "Lottie image 'image_0' could not be found at 'images/pipe.png'.";
+            Assert.AreEqual(missingImage, AnimationInspector.CreatePreview(null,
+                () => throw new System.IO.FileNotFoundException(missingImage)));
+            Assert.Throws<System.EntryPointNotFoundException>(() =>
+                AnimationInspector.CreatePreview(null, () => throw new System.EntryPointNotFoundException()));
+        }
+
+        [Test]
         public void SelectingImagesTogetherPreservesTheirSerializedDimensions()
         {
             var first = new GameObject("First");
