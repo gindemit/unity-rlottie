@@ -45,7 +45,7 @@ namespace LottiePlugin.Tests.Runtime
                 Assert.That(pixels[center], Is.EqualTo(65).Within(3), "Blue");
                 Assert.That(pixels[center + 1], Is.EqualTo(203).Within(3), "Green");
                 Assert.That(pixels[center + 2], Is.EqualTo(18).Within(3), "Red");
-                Assert.That(pixels[center + 3], Is.EqualTo(255), "Alpha");
+                AssertOpaqueImageAlpha(pixels[center + 3]);
             }
         }
 
@@ -79,7 +79,10 @@ namespace LottiePlugin.Tests.Runtime
                     Assert.IsFalse(cache.FellBack);
                     Assert.AreEqual(cache.CachedFrameCount, cache.ParallelFrameCount);
                     Color32 center = cache.Sample("image", 0).GetPixels32()[(Size / 2) * Size + Size / 2];
-                    Assert.AreEqual(new Color32(0, 255, 0, 255), center);
+                    Assert.AreEqual(0, center.r, "Red");
+                    Assert.AreEqual(255, center.g, "Green");
+                    Assert.AreEqual(0, center.b, "Blue");
+                    AssertOpaqueImageAlpha(center.a);
                 }
             }
             finally
@@ -124,6 +127,12 @@ namespace LottiePlugin.Tests.Runtime
             string directory = Path.Combine(Application.temporaryCachePath, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             return directory;
+        }
+
+        private static void AssertOpaqueImageAlpha(byte alpha)
+        {
+            // rlottie can produce 253 for fully opaque image layers on arm64.
+            Assert.That(alpha, Is.InRange(253, 255), "Alpha");
         }
 
         private static string Animation(string directory, string file, int embedded = 0)
