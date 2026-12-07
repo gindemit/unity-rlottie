@@ -173,10 +173,8 @@ endif()
 add_subdirectory(${RLOTTIE_ROOT} ${CMAKE_CURRENT_BINARY_DIR}/rlottie_build)
 # Make rlottie compile as C++17 (doesn't affect your plugin target)
 target_compile_features(rlottie PUBLIC cxx_std_17)
-# Enable logging support only for non-WebGL builds (NanoLogger uses threads which are not available in WebGL)
-if (NOT RLOTTIE_WEB_ASSEMBLY)
-    target_compile_definitions(rlottie PRIVATE LOTTIE_LOGGING_SUPPORT)
-endif()
+# Leave rlottie's file logger disabled. It starts an idle polling thread
+# at library load. LottieLogger.cpp handles plugin diagnostics separately.
 if (MSVC)
     target_compile_definitions(rlottie PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
 endif()
@@ -257,11 +255,6 @@ if (RLOTTIE_WEB_ASSEMBLY AND RLOTTIE_WEBGL_WASM_EXCEPTIONS)
         -fwasm-exceptions
         "-sSUPPORT_LONGJMP=wasm"
         "-sWASM_LEGACY_EXCEPTIONS=1")
-endif()
-
-# Enable logging support only for non-WebGL builds
-if (NOT RLOTTIE_WEB_ASSEMBLY)
-    target_compile_definitions(LottiePlugin PRIVATE LOTTIE_LOGGING_SUPPORT)
 endif()
 
 # Add WebGL to platforms that need pixman-cpp shim:
