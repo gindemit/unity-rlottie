@@ -1,0 +1,17 @@
+{
+    "name": "LottiePlugin.Timeline",
+    "references": [
+        "LottiePlugin.Runtime",
+        "Unity.Timeline"
+    ],
+    "defineConstraints": [
+        "RLOTTIE_HAS_TIMELINE"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.timeline",
+            "expression": "1.2.0",
+            "define": "RLOTTIE_HAS_TIMELINE"
+        }
+    ]
+}

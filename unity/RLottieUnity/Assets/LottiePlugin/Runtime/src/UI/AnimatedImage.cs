@@ -79,12 +79,13 @@ namespace LottiePlugin.UI
             {
                 _rawImage = GetComponent<RawImage>();
             }
+            bool needsFirstFrame = _lottieAnimation == null;
             CreateIfNeededAndReturnLottieAnimation();
             if (_playOnAwake && Application.isPlaying)
             {
                 Play();
             }
-            else
+            else if (needsFirstFrame)
             {
                 _lottieAnimation.DrawOneFrame(0);
             }

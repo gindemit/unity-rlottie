@@ -30,13 +30,16 @@ namespace LottiePlugin
 
         private void Start()
         {
-            if (Animation != null || _animationJson == null)
-                return;
-
-            LoadFromAnimationJson(_animationJson.text, (uint)Mathf.Max(1, _textureWidth),
-                (uint)Mathf.Max(1, _textureHeight), _resourcesPath);
-            if (_playOnAwake)
+            if (Animation == null && CreateIfNeededAndReturnLottieAnimation() != null && _playOnAwake)
                 Play();
+        }
+
+        internal LottieAnimation CreateIfNeededAndReturnLottieAnimation()
+        {
+            if (Animation == null && _animationJson != null)
+                LoadFromAnimationJson(_animationJson.text, (uint)Mathf.Max(1, _textureWidth),
+                    (uint)Mathf.Max(1, _textureHeight), _resourcesPath);
+            return Animation;
         }
 
         private void Update()
@@ -62,7 +65,8 @@ namespace LottiePlugin
             var options = new LottieAnimationOptions
             {
                 TargetFps = _targetFps,
-                RequireTexture2D = true
+                RequireTexture2D = true,
+                UseManagedTextureUpload = !Application.isPlaying
             };
             LottieAnimation animation = LottieAnimation.LoadFromJsonData(jsonData, resourcesPath ?? string.Empty,
                 width, height, options);
@@ -111,13 +115,13 @@ namespace LottiePlugin
 
             Sprite sprite = CreateSprite(replacement);
             _renderer.sprite = sprite;
-            Destroy(_sprite);
+            DestroyGeneratedSprite();
             _sprite = sprite;
         }
 
         private void OnDestroy() => ReleaseAnimation();
 
-        private void ReleaseAnimation()
+        internal void ReleaseAnimation()
         {
             if (Animation == null)
                 return;
@@ -131,10 +135,18 @@ namespace LottiePlugin
                     _renderer.sharedMaterial = _originalMaterial;
             }
 
-            Destroy(_sprite);
+            DestroyGeneratedSprite();
             _sprite = null;
             Animation.Dispose();
             Animation = null;
+        }
+
+        private void DestroyGeneratedSprite()
+        {
+            if (Application.isPlaying)
+                Destroy(_sprite);
+            else
+                DestroyImmediate(_sprite);
         }
     }
 }

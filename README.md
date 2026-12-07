@@ -104,6 +104,26 @@ see the [image assets guide](docs/lottie-image-assets.md).
 To load an animation from code, call `AnimatedSprite.LoadFromAnimationJson` and
 then `Play()`. `Pause()` holds the current frame and `Stop()` returns to frame zero.
 
+### Synchronize with Unity Timeline
+
+1. Install Unity's **Timeline** package (1.2 or newer) through Package Manager.
+2. Assign a JSON asset to an **Animated Image** or **Animated Sprite** component
+   and turn off **Play On Awake**.
+3. Open **Window > Sequencing > Timeline** and select a GameObject with a
+   **Playable Director**. Create a Timeline asset if the director needs one.
+4. Add a **Lottie Track** and drag the animated GameObject into the track's
+   binding field. Use one Lottie track per animated GameObject.
+5. Right-click the track and add a **Lottie Clip**. Move or trim it alongside
+   your audio, camera, or animation tracks. Turn on **Preview** and drag the
+   playhead to see the corresponding Lottie frame.
+
+The clip uses the JSON assigned to the bound component. **Clip In** selects a
+starting point in the source and **Speed Multiplier** retimes it. If the clip is
+longer than the source, it holds the last frame unless you enable **Loop
+Source** in the clip Inspector. In a gap or when the director stops, the track
+restores the frame or renderer state that was visible before the clip. Use an
+Activation Track if you want to hide the object outside its clip.
+
 ## Review a Lottie export
 
 Use [the local export review command](docs/lottie-creator-export-review-2026-11-23.md#what-changed)
