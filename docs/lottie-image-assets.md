@@ -17,7 +17,7 @@ Select the JSON and choose **Assets > Lottie > Create Image-Ready Copy**. Unity 
 
 The `.lottiejson` is an editable copy. When you re-export the animation, replace the contents of the existing `.lottiejson` file to keep its Inspector mappings and scene references. Unity reimports it when a source image changes.
 
-If an export contains a workstation-specific path such as `D:/Projects/Test/Assets/Lottie/`, use the image row's override to assign the intended PNG or JPEG from the Unity Project. You can also fix the export to use a relative path. For a PNG next to the JSON, use an empty `u` and set `p` to the file name. Import errors identify missing files, unsupported image formats, or paths that require a mapping.
+If an export contains a workstation-specific path such as `D:/Projects/Test/Assets/Lottie/`, use the image row's override to assign the intended PNG or JPEG from the Unity Project. The importer embeds the whole source image. You can also fix the export to use a relative path. For a PNG next to the JSON, use an empty `u` and set `p` to the file name. Import errors identify missing files, unsupported image formats, or paths that require a mapping.
 
 If the exporter already embeds images, assign that JSON directly. It already contains the image data.
 
@@ -44,7 +44,7 @@ animatedImage.LoadFromAnimationJson(json, 256, 256);
 animatedImage.Play();
 ```
 
-For a hosted JSON and loose images, use `LottieImageDownloads.LoadAsync(animationUrl, cancellationToken)`. Images resolve relative to the JSON URL. Use HTTPS for deployed content. Cross-origin WebGL requests require the server to allow the game's origin. Run Unity request and playback code on the Unity main thread.
+For a hosted JSON and loose images, use `LottieImageDownloads.LoadAsync(animationUrl, cancellationToken)`. Images resolve relative to the JSON URL. Use HTTPS for deployed content. Cross-origin WebGL requests require the server to allow the game's origin. Use a custom resolver if images need their own signed URLs or authorization headers. Run Unity request and playback code on the Unity main thread.
 
 For assets already fetched by your app or stored through a custom provider, call `LottieImageAssets.Prepare(json, resolve)` or await `LottieImageDownloads.PrepareAsync(json, resolve, cancellationToken)`. Resolve each reference by its `Id` for custom mappings, or by its validated `RelativePath` for an ordinary export. Return the original encoded PNG or JPEG bytes. Use the resulting string with the existing animation, CPU rasterizer, or frame-cache data API. For example:
 

@@ -3,7 +3,7 @@
 ![Unity version](https://img.shields.io/badge/unity-2022.3+-green.svg)
 ![License](https://img.shields.io/github/license/gindemit/unity-rlottie.svg)
 
-**[Version 0.7.0](https://github.com/gindemit/unity-rlottie/releases/tag/0.7.0)** adds SpriteRenderer support for Lottie animations in 2D scenes.
+**[Version 0.8.0](https://github.com/gindemit/unity-rlottie/releases/tag/0.8.0)** adds portable PNG and JPEG support for Lottie image layers, including a Unity importer and runtime asset resolution.
 
 Welcome to the **Unity Lottie Animation** plugin! This Unity library enables you to play Lottie animations as Texture2D in your Unity projects. It's a powerful and easy-to-use solution that leverages Samsung's [rlottie](https://github.com/Samsung/rlottie) library to bring smooth Lottie animations to your games and applications.
 
@@ -36,7 +36,7 @@ To install the Unity Lottie Animation to Texture2D plugin using the Unity Packag
 2. Click the `+` button in the top-left corner and select `Add package from git URL...`.
 3. Enter the following URL and click `Add`:
    ```
-   https://github.com/gindemit/unity-rlottie.git?path=/unity/RLottieUnity/Assets/LottiePlugin/#0.7.0
+   https://github.com/gindemit/unity-rlottie.git?path=/unity/RLottieUnity/Assets/LottiePlugin/#0.8.0
    ```
 
 ## Quick Start
