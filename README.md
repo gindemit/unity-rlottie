@@ -3,6 +3,8 @@
 ![Unity version](https://img.shields.io/badge/unity-2022.3+-green.svg)
 ![License](https://img.shields.io/github/license/gindemit/unity-rlottie.svg)
 
+**[Version 0.9.0](https://github.com/gindemit/unity-rlottie/releases/tag/0.9.0)** adds optional Unity Timeline playback and an importable Timeline Showcase sample.
+
 **[Version 0.8.0](https://github.com/gindemit/unity-rlottie/releases/tag/0.8.0)** adds portable PNG and JPEG support for Lottie image layers, including a Unity importer and runtime asset resolution.
 
 Welcome to the **Unity Lottie Animation** plugin! This Unity library enables you to play Lottie animations as Texture2D in your Unity projects. It's a powerful and easy-to-use solution that leverages Samsung's [rlottie](https://github.com/Samsung/rlottie) library to bring smooth Lottie animations to your games and applications.
@@ -36,7 +38,7 @@ To install the Unity Lottie Animation to Texture2D plugin using the Unity Packag
 2. Click the `+` button in the top-left corner and select `Add package from git URL...`.
 3. Enter the following URL and click `Add`:
    ```
-   https://github.com/gindemit/unity-rlottie.git?path=/unity/RLottieUnity/Assets/LottiePlugin/#0.8.0
+   https://github.com/gindemit/unity-rlottie.git?path=/unity/RLottieUnity/Assets/LottiePlugin/#0.9.0
    ```
 
 ## Quick Start
@@ -106,14 +108,32 @@ then `Play()`. `Pause()` holds the current frame and `Stop()` returns to frame z
 
 ### Synchronize with Unity Timeline
 
-1. Install Unity's **Timeline** package (1.2 or newer) through Package Manager.
-2. Assign a JSON asset to an **Animated Image** or **Animated Sprite** component
+Timeline is optional. Install Unity's **Timeline** package (1.2 or newer) to use
+Lottie Track and Lottie Clip.
+
+#### Try the Timeline Showcase
+
+1. Install **Timeline** through **Window > Package Manager**.
+2. Select **Lottie Animation** in Package Manager, open **Samples**, and click
+   **Import** next to **Timeline Showcase**.
+3. Open `Assets/Samples/Lottie Animation/<version>/Timeline Showcase/Timeline Showcase.unity`.
+4. Select **Lottie Sequence** in the Hierarchy and open **Window > Sequencing >
+   Timeline**. Enable **Preview** and scrub the playhead in either direction.
+   At 3 seconds both the UI reward and world-space beacon are visible in Game view.
+5. Select **Fast reward replay**. It starts at 5 seconds, skips the first
+   0.5 seconds of the source, plays at 2x speed, and loops until the clip ends.
+
+See the [24-second Editor showcase](https://github.com/gindemit/unity-rlottie/releases/download/0.9.0/rlottie-timeline-showcase.mp4).
+
+#### Set up your own sequence
+
+1. Assign a JSON asset to an **Animated Image** or **Animated Sprite** component
    and turn off **Play On Awake**.
-3. Open **Window > Sequencing > Timeline** and select a GameObject with a
+2. Open **Window > Sequencing > Timeline** and select a GameObject with a
    **Playable Director**. Create a Timeline asset if the director needs one.
-4. Add a **Lottie Track** and drag the animated GameObject into the track's
+3. Add a **Lottie Track** and drag the animated GameObject into the track's
    binding field. Use one Lottie track per animated GameObject.
-5. Right-click the track and add a **Lottie Clip**. Move or trim it alongside
+4. Right-click the track and add a **Lottie Clip**. Move or trim it alongside
    your audio, camera, or animation tracks. Turn on **Preview** and drag the
    playhead to see the corresponding Lottie frame.
 
