@@ -244,7 +244,7 @@ jobs:
           if-no-files-found: error
 
   build_linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -254,20 +254,24 @@ jobs:
       - name: Install deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake build-essential mesa-common-dev libgl1-mesa-dev tree
+          sudo apt-get install -y cmake build-essential mesa-common-dev libgl1-mesa-dev libvulkan-dev
 
       - name: Build
         run: |
-          cd projects/CMake
-          cmake -S . -B ./buildLinux -G "Unix Makefiles" -DRLOTTIE_LINUX=1 -DCMAKE_BUILD_TYPE=Release -DUSE_UNITY_PLUGINAPI=ON -DUNITY_PLUGINAPI_DIR="${GITHUB_WORKSPACE}/dependency/unity-pluginapi"
-          cmake --build ./buildLinux --config Release
-          tree ../../out || true
+          cmake -S projects/CMake -B "${RUNNER_TEMP}/rlottie-linux" \
+            -DRLOTTIE_LINUX=ON -DRLOTTIE_REQUIRE_NATIVE_VULKAN=ON \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DUSE_UNITY_PLUGINAPI=ON \
+            -DCMAKE_C_FLAGS="-march=x86-64 -mtune=generic" \
+            -DCMAKE_CXX_FLAGS="-march=x86-64 -mtune=generic" \
+            -DLOTTIE_NATIVE_OUTPUT_ROOT="${RUNNER_TEMP}/rlottie-stage"
+          cmake --build "${RUNNER_TEMP}/rlottie-linux" --parallel
+          ctest --test-dir "${RUNNER_TEMP}/rlottie-linux" --output-on-failure
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: LottiePluginLinuxArtifacts
-          path: out/Release/Plugins/Linux/x86_64/
+          path: ${{ runner.temp }}/rlottie-stage/Release/Plugins/Linux/x86_64/
 
   build_webgl:
     runs-on: ubuntu-latest

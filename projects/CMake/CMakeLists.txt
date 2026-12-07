@@ -9,6 +9,8 @@ set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 #set (MSVC_RUNTIME_LIBRARY MultiThreadedDebugDLL)
 option(LOTTIE_WEBGL_NATIVE_STATE_TRACE "Build isolated WebGL startup diagnostics, never production archives" OFF)
 set(LOTTIE_WEBGL_TRACE_OUTPUT_ROOT "" CACHE PATH "Fresh external diagnostic output directory")
+set(LOTTIE_NATIVE_OUTPUT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../out" CACHE PATH
+    "Output directory for packaged native libraries")
 
 if(LOTTIE_WEBGL_NATIVE_STATE_TRACE)
     if(NOT RLOTTIE_WEB_ASSEMBLY OR NOT RLOTTIE_WEBGL_WASM_EXCEPTIONS)
@@ -475,43 +477,45 @@ if(LOTTIE_WEBGL_NATIVE_STATE_TRACE)
             "${LOTTIE_WEBGL_TRACE_OUTPUT_ROOT}/WasmExceptions/libLottiePlugin.trace.a"
         VERBATIM)
 else()
+set(LOTTIE_NATIVE_PLUGIN_DIR
+    "${LOTTIE_NATIVE_OUTPUT_ROOT}/$<CONFIG>/Plugins/$<PLATFORM_ID>/${RLOTTIE_PLUGIN_TARGET_ARCHITECTURE}")
 add_custom_command(
     TARGET LottiePlugin POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../out/$<CONFIG>/Plugins/$<PLATFORM_ID>/${RLOTTIE_PLUGIN_TARGET_ARCHITECTURE}")
+    "${LOTTIE_NATIVE_PLUGIN_DIR}")
 
 add_custom_command(
     TARGET LottiePlugin POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:LottiePlugin>"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../out/$<CONFIG>/Plugins/$<PLATFORM_ID>/${RLOTTIE_PLUGIN_TARGET_ARCHITECTURE}/$<TARGET_FILE_NAME:LottiePlugin>"
+        "${LOTTIE_NATIVE_PLUGIN_DIR}/$<TARGET_FILE_NAME:LottiePlugin>"
     COMMENT "Copied final library to out directory")
 
 add_custom_command(
     TARGET LottiePlugin POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:rlottie>"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../out/$<CONFIG>/Plugins/$<PLATFORM_ID>/${RLOTTIE_PLUGIN_TARGET_ARCHITECTURE}/$<TARGET_FILE_NAME:rlottie>"
+        "${LOTTIE_NATIVE_PLUGIN_DIR}/$<TARGET_FILE_NAME:rlottie>"
     COMMENT "Copied final library to out directory")
 
 if (RLOTTIE_WEB_ASSEMBLY)
   add_custom_command(
       TARGET LottiePlugin POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E make_directory
-          "${CMAKE_CURRENT_SOURCE_DIR}/../../out/Plugins/WebGL"
+          "${LOTTIE_NATIVE_OUTPUT_ROOT}/Plugins/WebGL"
   )
   add_custom_command(
       TARGET LottiePlugin POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different
           "$<TARGET_FILE:LottiePlugin>"
-          "${CMAKE_CURRENT_SOURCE_DIR}/../../out/Plugins/WebGL/libLottiePlugin.a"
+          "${LOTTIE_NATIVE_OUTPUT_ROOT}/Plugins/WebGL/libLottiePlugin.a"
       COMMENT "Copied libLottiePlugin.a to out/Plugins/WebGL"
   )
   add_custom_command(
       TARGET LottiePlugin POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different
           "$<TARGET_FILE:rlottie>"
-          "${CMAKE_CURRENT_SOURCE_DIR}/../../out/Plugins/WebGL/librlottie.a"
+          "${LOTTIE_NATIVE_OUTPUT_ROOT}/Plugins/WebGL/librlottie.a"
       COMMENT "Copied librlottie.a to out/Plugins/WebGL"
   )
 endif()
@@ -531,11 +535,11 @@ if (ANDROID)
   add_custom_command(
       TARGET LottiePlugin POST_BUILD
       COMMAND "${CMAKE_STRIP}" -g -S -d --strip-debug
-              "${CMAKE_CURRENT_SOURCE_DIR}/../../out/$<CONFIG>/Plugins/$<PLATFORM_ID>/${RLOTTIE_PLUGIN_TARGET_ARCHITECTURE}/$<TARGET_FILE_NAME:LottiePlugin>"
+              "${LOTTIE_NATIVE_PLUGIN_DIR}/$<TARGET_FILE_NAME:LottiePlugin>"
       COMMENT "Strip debug symbols done on final binary.")
   add_custom_command(
       TARGET LottiePlugin POST_BUILD
       COMMAND "${CMAKE_STRIP}" -g -S -d --strip-debug
-              "${CMAKE_CURRENT_SOURCE_DIR}/../../out/$<CONFIG>/Plugins/$<PLATFORM_ID>/${RLOTTIE_PLUGIN_TARGET_ARCHITECTURE}/$<TARGET_FILE_NAME:rlottie>"
+              "${LOTTIE_NATIVE_PLUGIN_DIR}/$<TARGET_FILE_NAME:rlottie>"
       COMMENT "Strip debug symbols done on final binary.")
 endif()
