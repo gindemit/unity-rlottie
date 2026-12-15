@@ -460,6 +460,32 @@ namespace LottiePlugin.Tests.Runtime
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CacheRejectsNonFinitePositionsAndClampsFiniteInput(bool loop)
+        {
+            string json = WithMarker(Resources.Load<TextAsset>("device_color_calibration_alpha").text, "clip", 0, 30);
+            var options = new LottieFrameCacheOptions
+            {
+                Width = 16,
+                Height = 16,
+                Clips = new[] { new LottieClipSampling("clip", 4, loop) }
+            };
+            using (var cache = new LottieFrameCache(json, string.Empty, options))
+            {
+                Assert.IsTrue(cache.WarmStep(2));
+                foreach (float position in new[] { float.NaN, float.NegativeInfinity, float.PositiveInfinity })
+                {
+                    var error = Assert.Throws<ArgumentException>(() => cache.SampleNormalized("clip", position));
+                    Assert.AreEqual("normalized", error.ParamName);
+                    Assert.Throws<ArgumentException>(() => cache.Sample("clip", position));
+                }
+                Assert.AreSame(cache.SampleNormalized("clip", 0), cache.SampleNormalized("clip", float.MinValue));
+                Assert.AreSame(cache.SampleNormalized("clip", loop ? 0f : 0.75f),
+                    cache.SampleNormalized("clip", float.MaxValue));
+            }
+        }
+
         [Test]
         public void CacheRejectsBudgetAndCallsAfterDispose()
         {

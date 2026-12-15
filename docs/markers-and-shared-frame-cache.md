@@ -53,7 +53,8 @@ subtracts the rlottie-rounded `ip` and clamps to
 `[tm, tm + dr)`: the first timeline frame is `ceil(tm)` and the last is
 `ceil(tm + dr) - 1`. A zero-duration point marker maps to `ceil(tm)`.
 
-`Frame(name, normalized)` clamps finite input to `[0, 1]` and uses
+`Frame` and `SampleNormalized` reject NaN and either infinity with
+`ArgumentException`. Both clamp finite input to `[0, 1]`. `Frame` uses
 `floor(first + normalized * frameCount)`, clamped to the inclusive last frame.
 Consequently, both endpoints are exact and `1.0` never enters the next marker.
 `Get` throws for a missing name; `TryGet` provides the non-throwing alternative.

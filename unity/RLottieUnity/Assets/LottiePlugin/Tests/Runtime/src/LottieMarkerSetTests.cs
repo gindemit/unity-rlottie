@@ -22,11 +22,23 @@ namespace LottiePlugin.Tests.Runtime
             Assert.AreEqual(1, idle.LastRenderFrameInclusive);
             Assert.AreEqual(0, markers.Frame("idle", 0));
             Assert.AreEqual(1, markers.Frame("idle", 1));
+            Assert.AreEqual(0, markers.Frame("idle", float.MinValue));
+            Assert.AreEqual(1, markers.Frame("idle", float.MaxValue));
             Assert.AreEqual(2, markers.Get("escaped \" 花").FirstRenderFrame);
             Assert.AreEqual(10, markers.Get("point").FirstRenderFrame, "Point marker clamps to rlottie's final frame.");
             LottieMarker ignored;
             Assert.IsFalse(markers.TryGet("missing", out ignored));
             Assert.Throws<KeyNotFoundException>(() => markers.Get("missing"));
+        }
+
+        [TestCase(float.NaN)]
+        [TestCase(float.NegativeInfinity)]
+        [TestCase(float.PositiveInfinity)]
+        public void MarkerFrameRejectsNonFinitePositions(float position)
+        {
+            var markers = LottieMarkerSet.Parse(Resources.Load<TextAsset>("marker_nonzero_ip").text, 11);
+            var error = Assert.Throws<ArgumentException>(() => markers.Frame("idle", position));
+            Assert.AreEqual("normalized", error.ParamName);
         }
 
         [Test]

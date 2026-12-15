@@ -252,8 +252,8 @@ namespace LottiePlugin
 
         public Texture2D SampleNormalized(string markerName, float normalized)
         {
-            if (float.IsNaN(normalized)) throw new ArgumentException("Normalized position must be finite.", nameof(normalized));
-            return SampleNormalized(GetReadyClip(markerName), Math.Max(0, Math.Min(1, normalized)));
+            double position = LottieMarkerSet.ClampNormalized(normalized);
+            return SampleNormalized(GetReadyClip(markerName), position);
         }
 
         private static Texture2D SampleNormalized(Clip clip, double normalized)

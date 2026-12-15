@@ -168,17 +168,19 @@ namespace LottiePlugin
 
         public int Frame(string name, float normalized)
         {
-            if (float.IsNaN(normalized)) throw new ArgumentException("Normalized position must be finite.", nameof(normalized));
-            return Frame(Get(name), normalized);
-        }
-
-        internal static int Frame(LottieMarker marker, float normalized)
-        {
-            double value = Math.Max(0.0, Math.Min(1.0, normalized));
+            double value = ClampNormalized(normalized);
+            LottieMarker marker = Get(name);
             int count = marker.LastRenderFrameInclusive - marker.FirstRenderFrame + 1;
             long offset = (long)Math.Floor(value * count);
             if (offset >= count) offset = count - 1;
             return marker.FirstRenderFrame + (int)offset;
+        }
+
+        internal static double ClampNormalized(float normalized)
+        {
+            if (float.IsNaN(normalized) || float.IsInfinity(normalized))
+                throw new ArgumentException("Normalized position must be finite.", nameof(normalized));
+            return Math.Max(0.0, Math.Min(1.0, normalized));
         }
 
         public double DurationSeconds(string name) { return Get(name).TimelineDuration / FrameRate; }
