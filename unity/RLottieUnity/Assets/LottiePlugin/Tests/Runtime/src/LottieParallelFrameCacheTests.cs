@@ -54,10 +54,8 @@ namespace LottiePlugin.Tests.Runtime
                 {
                     double duration = serial.DurationSeconds(marker);
                     for (double seconds = -.2; seconds < duration + .2; seconds += 1.0 / 120)
-                        CollectionAssert.AreEqual(serial.Sample(marker, seconds).GetRawTextureData<byte>().ToArray(),
-                            parallel.Sample(marker, seconds).GetRawTextureData<byte>().ToArray());
-                    CollectionAssert.AreEqual(serial.Sample(marker, duration).GetRawTextureData<byte>().ToArray(),
-                        parallel.Sample(marker, duration).GetRawTextureData<byte>().ToArray());
+                        AssertMatchingPixels(serial, parallel, marker, seconds);
+                    AssertMatchingPixels(serial, parallel, marker, duration);
                     Texture2D first = parallel.Sample(marker, 0);
                     Assert.AreEqual(FilterMode.Point, first.filterMode);
                     Assert.AreEqual(TextureWrapMode.Repeat, first.wrapMode);
@@ -67,6 +65,19 @@ namespace LottiePlugin.Tests.Runtime
                 Assert.AreEqual(0, pool.PendingPixelBytes);
             }
         }
+        private static void AssertMatchingPixels(LottieFrameCache serial, LottieFrameCache parallel,
+            string marker, double seconds)
+        {
+            var expected = serial.Sample(marker, seconds).GetRawTextureData<byte>();
+            var actual = parallel.Sample(marker, seconds).GetRawTextureData<byte>();
+            Assert.AreEqual(expected.Length, actual.Length);
+            for (int i = 0; i < expected.Length; i++)
+            {
+                if (expected[i] != actual[i])
+                    Assert.Fail($"Marker '{marker}' at {seconds:R}s, byte {i}: expected {expected[i]}, got {actual[i]}.");
+            }
+        }
+
         private sealed class FailedBatch : LottieRasterBatch
         {
             internal bool Retired;
