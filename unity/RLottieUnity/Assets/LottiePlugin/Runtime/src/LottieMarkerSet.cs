@@ -171,9 +171,13 @@ namespace LottiePlugin
             double value = ClampNormalized(normalized);
             LottieMarker marker = Get(name);
             int count = marker.LastRenderFrameInclusive - marker.FirstRenderFrame + 1;
-            long offset = (long)Math.Floor(value * count);
-            if (offset >= count) offset = count - 1;
-            return marker.FirstRenderFrame + (int)offset;
+            int offset = (int)(value * count);
+            if (offset >= count - 1) return marker.LastRenderFrameInclusive;
+
+            // A boundary such as 5/6 can round down when passed as a float.
+            // Advance only if the next boundary rounds to this exact input.
+            if ((float)((double)(offset + 1) / count) == value) offset++;
+            return marker.FirstRenderFrame + offset;
         }
 
         internal static double ClampNormalized(float normalized)

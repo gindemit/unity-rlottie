@@ -55,7 +55,10 @@ subtracts the rlottie-rounded `ip` and clamps to
 
 `Frame` and `SampleNormalized` reject NaN and either infinity with
 `ArgumentException`. Both clamp finite input to `[0, 1]`. `Frame` uses
-`floor(first + normalized * frameCount)`, clamped to the inclusive last frame.
+the frame starting at or immediately before the requested position, clamped
+to the inclusive last frame. Both APIs compare boundaries at float precision,
+so `5f / 6f` selects the sixth frame of a six-frame marker sampled at full rate.
+The seconds-based `Sample` method retains double precision.
 Consequently, both endpoints are exact and `1.0` never enters the next marker.
 `Get` throws for a missing name; `TryGet` provides the non-throwing alternative.
 An animation- or rasterizer-owned marker set throws `ObjectDisposedException`

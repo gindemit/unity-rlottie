@@ -242,7 +242,7 @@ namespace LottiePlugin
                 normalized = wrapped / clip.Duration;
             }
             else normalized = Math.Max(0, Math.Min(1, seconds / clip.Duration));
-            return SampleNormalized(clip, normalized);
+            return SampleAtPosition(clip, normalized, floatInput: false);
         }
 
         public double DurationSeconds(string markerName)
@@ -253,10 +253,10 @@ namespace LottiePlugin
         public Texture2D SampleNormalized(string markerName, float normalized)
         {
             double position = LottieMarkerSet.ClampNormalized(normalized);
-            return SampleNormalized(GetReadyClip(markerName), position);
+            return SampleAtPosition(GetReadyClip(markerName), position, floatInput: true);
         }
 
-        private static Texture2D SampleNormalized(Clip clip, double normalized)
+        private static Texture2D SampleAtPosition(Clip clip, double normalized, bool floatInput)
         {
             if (clip.Sampling.Loop && normalized >= 1.0) normalized = 0.0;
 
@@ -268,7 +268,10 @@ namespace LottiePlugin
             while (low < high)
             {
                 int middle = low + (high - low) / 2;
-                if (clip.SamplePositions[middle] <= normalized) low = middle + 1;
+                // Match the caller's precision without rounding seconds-based samples.
+                double boundary = clip.SamplePositions[middle];
+                if (floatInput) boundary = (float)boundary;
+                if (boundary <= normalized) low = middle + 1;
                 else high = middle;
             }
             return clip.Textures[Math.Max(0, low - 1)];

@@ -31,6 +31,15 @@ namespace LottiePlugin.Tests.Runtime
             Assert.Throws<KeyNotFoundException>(() => markers.Get("missing"));
         }
 
+        [Test]
+        public void NormalizedFrameStartsAtRepresentableBoundary()
+        {
+            const string json = "{\"fr\":60,\"ip\":0,\"op\":10,\"markers\":[{\"cm\":\"clip\",\"tm\":2,\"dr\":6}]}";
+            var markers = LottieMarkerSet.Parse(json, 10);
+            Assert.AreEqual(6, markers.Frame("clip", 0.83333325f)); // Float immediately below 5f / 6f.
+            Assert.AreEqual(7, markers.Frame("clip", 5f / 6f));
+        }
+
         [TestCase(float.NaN)]
         [TestCase(float.NegativeInfinity)]
         [TestCase(float.PositiveInfinity)]

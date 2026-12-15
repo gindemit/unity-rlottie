@@ -432,7 +432,14 @@ namespace LottiePlugin.Tests.Runtime
                 Assert.AreEqual(expectedCount, cache.CachedFrameCount);
                 Assert.IsTrue(cache.WarmStep(expectedCount));
                 if (fps == 60)
-                    Assert.AreNotSame(cache.SampleNormalized("short", 0.75f), cache.SampleNormalized("short", 0.9f));
+                {
+                    Texture2D fifth = cache.SampleNormalized("short", 0.75f);
+                    Texture2D sixth = cache.SampleNormalized("short", 0.9f);
+                    Assert.AreNotSame(fifth, sixth);
+                    Assert.AreSame(fifth, cache.SampleNormalized("short", 0.83333325f));
+                    Assert.AreSame(fifth, cache.Sample("short", (5f / 6f) * cache.DurationSeconds("short")));
+                    Assert.AreSame(sixth, cache.SampleNormalized("short", 5f / 6f));
+                }
             }
         }
 
