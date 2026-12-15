@@ -33,7 +33,11 @@ namespace LottiePlugin
                 var key = (image.Id, image.Directory, image.FileName);
                 if (resolved.ContainsKey(key)) continue;
                 cancellationToken.ThrowIfCancellationRequested();
-                resolved.Add(key, await resolve(image, cancellationToken));
+                byte[] bytes = await resolve(image, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                // Reject invalid bytes before starting any more downloads.
+                LottieImageAssets.GetMediaType(image, bytes);
+                resolved.Add(key, bytes);
             }
 
             cancellationToken.ThrowIfCancellationRequested();

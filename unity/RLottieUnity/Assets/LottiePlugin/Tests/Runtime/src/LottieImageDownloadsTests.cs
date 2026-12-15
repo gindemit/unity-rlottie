@@ -76,6 +76,37 @@ namespace LottiePlugin.Tests.Runtime
         }
 
         [Test]
+        public void InvalidImageStopsResolutionBeforeTheNextRequest()
+        {
+            const string assets = "{\"id\":\"first\",\"p\":\"a.png\"},{\"id\":\"second\",\"p\":\"b.png\"}";
+            int requests = 0;
+            var preparation = LottieImageDownloads.PrepareAsync(Document(assets), (_, __) =>
+            {
+                requests++;
+                return Task.FromResult(new byte[] { 1, 2, 3 });
+            });
+
+            var error = Assert.Throws<NotSupportedException>(() => preparation.GetAwaiter().GetResult());
+            StringAssert.Contains("first", error.Message);
+            Assert.AreEqual(1, requests);
+        }
+
+        [Test]
+        public void CancellationTakesPriorityOverInvalidProviderBytes()
+        {
+            using (var cancellation = new CancellationTokenSource())
+            {
+                var preparation = LottieImageDownloads.PrepareAsync(Document("{\"id\":\"first\",\"p\":\"a.png\"}"),
+                    (_, __) =>
+                    {
+                        cancellation.Cancel();
+                        return Task.FromResult<byte[]>(null);
+                    }, cancellation.Token);
+                Assert.IsTrue(preparation.IsCanceled);
+            }
+        }
+
+        [Test]
         public void UnsupportedUrlFailsBeforeTransport()
         {
             var preparation = LottieImageDownloads.LoadAsync("ftp://example.invalid/a.json");

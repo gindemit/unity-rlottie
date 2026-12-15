@@ -152,7 +152,7 @@ namespace LottiePlugin
         private static readonly byte[] sPngHeader =
             { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82 };
 
-        private static string GetMediaType(LottieImageReference image, byte[] bytes)
+        internal static string GetMediaType(LottieImageReference image, byte[] bytes)
         {
             if (bytes == null || bytes.Length == 0)
                 throw new IOException(image.Description + " resolved to no image bytes.");
