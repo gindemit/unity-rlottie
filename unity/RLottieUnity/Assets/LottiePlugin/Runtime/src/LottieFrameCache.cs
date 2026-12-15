@@ -304,50 +304,28 @@ namespace LottiePlugin
                 LottieMarker marker = markers.Get(sampling.MarkerName);
                 double duration = marker.TimelineDuration / markers.FrameRate;
                 int intervals = Math.Max(1, checked((int)Math.Ceiling(duration * sampling.FramesPerSecond)));
-                long candidateCount = !sampling.Loop && sampling.IncludeExactEndFrame ? (long)intervals + 1 : intervals;
-                var sourceFrames = new List<int>();
-                var samplePositions = new List<double>();
-                long availableFrames = (options.MaximumRawPixelBytes - totalBytes) / bytesPerFrame;
-                for (long index = 0; index < candidateCount;)
-                {
-                    double normalized = (double)index / intervals;
-                    int frame = LottieMarkerSet.Frame(marker, (float)normalized);
-                    if (sourceFrames.Count >= availableFrames)
-                        throw new InvalidOperationException("The frame cache exceeds MaximumRawPixelBytes.");
-                    sourceFrames.Add(frame);
-                    samplePositions.Add(normalized);
-                    if (frame == marker.LastRenderFrameInclusive) break;
+                int sourceCount = marker.LastRenderFrameInclusive - marker.FirstRenderFrame + 1;
+                int count = Math.Min(intervals, sourceCount);
+                if (intervals < sourceCount && !sampling.Loop && sampling.IncludeExactEndFrame)
+                    count++;
 
-                    // Frame mapping is monotonic. For repeated samples, find the
-                    // first index that changes frame without walking the whole run.
-                    index++;
-                    if (index < candidateCount && LottieMarkerSet.Frame(marker, (float)((double)index / intervals)) == frame)
-                    {
-                        long end = candidateCount;
-                        while (index < end)
-                        {
-                            long middle = index + (end - index) / 2;
-                            if (LottieMarkerSet.Frame(marker, (float)((double)middle / intervals)) == frame)
-                                index = middle + 1;
-                            else
-                                end = middle;
-                        }
-                    }
-                }
+                if (count > (options.MaximumRawPixelBytes - totalBytes) / bytesPerFrame)
+                    throw new InvalidOperationException("The frame cache exceeds MaximumRawPixelBytes.");
+                totalFrames = checked(totalFrames + count);
                 var clip = new Clip
                 {
                     Sampling = sampling,
                     Duration = duration,
-                    SourceFrames = sourceFrames.ToArray(),
-                    SamplePositions = samplePositions.ToArray(),
-                    Textures = new Texture2D[sourceFrames.Count]
+                    SourceFrames = new int[count],
+                    SamplePositions = new double[count],
+                    Textures = new Texture2D[count]
                 };
+                FillSamples(clip, marker.FirstRenderFrame, sourceCount, intervals);
                 _clips.Add(sampling.MarkerName, clip);
                 _orderedClips.Add(clip);
-                totalFrames = checked(totalFrames + sourceFrames.Count);
-                long clipBytes = checked(bytesPerFrame * sourceFrames.Count);
+                long clipBytes = checked(bytesPerFrame * count);
                 totalBytes = checked(totalBytes + clipBytes);
-                descriptions.Add(new LottieClipPreflight { MarkerName = sampling.MarkerName, FrameCount = sourceFrames.Count, RawPixelBytes = clipBytes });
+                descriptions.Add(new LottieClipPreflight { MarkerName = sampling.MarkerName, FrameCount = count, RawPixelBytes = clipBytes });
             }
             return new LottieFrameCachePreflight
             {
@@ -355,6 +333,25 @@ namespace LottiePlugin
                 TotalFrameCount = totalFrames,
                 TotalRawPixelBytes = totalBytes
             };
+        }
+
+        private static void FillSamples(Clip clip, int firstFrame, int sourceCount, int intervals)
+        {
+            // Keep the frame calculation integral. Rounding 5/6 to float before
+            // multiplying by six, for example, selects frame 4 instead of 5.
+            for (int i = 0; i < clip.SourceFrames.Length; i++)
+            {
+                // When oversampling, keep only the first sample of each frame:
+                // ceil(i * intervals / sourceCount). Otherwise keep every sample.
+                long index = i;
+                int offset = i;
+                if (intervals > sourceCount)
+                    index = ((long)i * intervals + sourceCount - 1) / sourceCount;
+                else
+                    offset = (int)(index * sourceCount / intervals);
+                clip.SourceFrames[i] = firstFrame + Math.Min(offset, sourceCount - 1);
+                clip.SamplePositions[i] = (double)index / intervals;
+            }
         }
 
         internal static void ConvertToStraightRgba(NativeArray<byte> pixels)

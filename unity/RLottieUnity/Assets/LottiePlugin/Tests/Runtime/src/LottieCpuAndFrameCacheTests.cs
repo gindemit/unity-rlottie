@@ -413,8 +413,32 @@ namespace LottiePlugin.Tests.Runtime
             }
         }
 
-        [Test]
-        public void CacheSamplingPreservesPositionsAfterOversamplingDeduplication()
+        [TestCase(60, false, 6)]
+        [TestCase(60, true, 6)]
+        [TestCase(30, false, 3)]
+        [TestCase(30, true, 4)]
+        public void CacheSamplesSixFrameMarkerAtExactBoundaries(int fps, bool includeEnd, int expectedCount)
+        {
+            TextAsset source = Resources.Load<TextAsset>("device_color_calibration_alpha");
+            string json = WithMarker(source.text, "short", 0, 6);
+            var options = new LottieFrameCacheOptions
+            {
+                Width = 16,
+                Height = 16,
+                Clips = new[] { new LottieClipSampling("short", fps, false, includeEnd) }
+            };
+            using (var cache = new LottieFrameCache(json, string.Empty, options))
+            {
+                Assert.AreEqual(expectedCount, cache.CachedFrameCount);
+                Assert.IsTrue(cache.WarmStep(expectedCount));
+                if (fps == 60)
+                    Assert.AreNotSame(cache.SampleNormalized("short", 0.75f), cache.SampleNormalized("short", 0.9f));
+            }
+        }
+
+        [TestCase(120, 0.2f)]
+        [TestCase(100, 0.35f)]
+        public void CacheSamplingPreservesPositionsAfterOversamplingDeduplication(int fps, float beforeSecond)
         {
             TextAsset source = Resources.Load<TextAsset>("device_color_calibration_alpha");
             string json = WithMarker(source.text, "short", 0, 3);
@@ -422,13 +446,13 @@ namespace LottiePlugin.Tests.Runtime
             {
                 Width = 16,
                 Height = 16,
-                Clips = new[] { new LottieClipSampling("short", 120, false, true) },
+                Clips = new[] { new LottieClipSampling("short", fps, false, true) },
                 MakeNoLongerReadable = false
             };
             using (var cache = new LottieFrameCache(json, string.Empty, options))
             {
                 while (!cache.WarmStep(8)) { }
-                Texture2D beforeSecondSourceFrame = cache.SampleNormalized("short", 0.2f);
+                Texture2D beforeSecondSourceFrame = cache.SampleNormalized("short", beforeSecond);
                 Texture2D secondSourceFrame = cache.SampleNormalized("short", 0.4f);
 
                 Assert.AreNotSame(beforeSecondSourceFrame, secondSourceFrame);
