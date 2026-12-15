@@ -125,14 +125,14 @@ namespace LottiePlugin
         {
             if (slots.Length == 0) return json;
             var prepared = new StringBuilder(json.Length);
+            char[] base64Buffer = null;
             var edits = new (int Start, int End, string Value)[3];
             int position = 0;
             foreach (ImageSlot slot in slots)
             {
                 byte[] bytes = resolve(slot.Image);
                 string mediaType = GetMediaType(slot.Image, bytes);
-                string dataUri = "\"data:" + mediaType + ";base64," + Convert.ToBase64String(bytes) + "\"";
-                edits[0] = (slot.FileStart, slot.FileEnd, dataUri);
+                edits[0] = (slot.FileStart, slot.FileEnd, null);
                 edits[1] = slot.EmbeddedStart == 0 ? (slot.ObjectEnd, slot.ObjectEnd, ",\"e\":1") :
                     (slot.EmbeddedStart, slot.EmbeddedEnd, "1");
                 int count = 2;
@@ -141,12 +141,37 @@ namespace LottiePlugin
                 for (int i = 0; i < count; i++)
                 {
                     var edit = edits[i];
-                    prepared.Append(json, position, edit.Start - position).Append(edit.Value);
+                    prepared.Append(json, position, edit.Start - position);
+                    if (edit.Start == slot.FileStart)
+                        AppendDataUri(prepared, mediaType, bytes, ref base64Buffer);
+                    else
+                        prepared.Append(edit.Value);
                     position = edit.End;
                 }
             }
             prepared.Append(json, position, json.Length - position);
             return prepared.ToString();
+        }
+
+        private static void AppendDataUri(StringBuilder output, string mediaType, byte[] bytes, ref char[] buffer)
+        {
+            output.Append("\"data:").Append(mediaType).Append(";base64,");
+            // Full chunks must contain complete triples so only the last chunk adds padding.
+            const int chunkBytes = 12 * 1024;
+            if (bytes.Length <= chunkBytes)
+                output.Append(Convert.ToBase64String(bytes));
+            else
+            {
+                if (buffer == null) buffer = new char[chunkBytes / 3 * 4];
+                for (int offset = 0; offset < bytes.Length;)
+                {
+                    int count = Math.Min(chunkBytes, bytes.Length - offset);
+                    int written = Convert.ToBase64CharArray(bytes, offset, count, buffer, 0);
+                    output.Append(buffer, 0, written);
+                    offset += count;
+                }
+            }
+            output.Append('"');
         }
 
         private static readonly byte[] sPngHeader =

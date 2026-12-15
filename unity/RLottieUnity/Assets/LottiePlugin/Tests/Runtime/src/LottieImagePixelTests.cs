@@ -26,6 +26,28 @@ namespace LottiePlugin.Tests.Runtime
             "Z2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq" +
             "8vP09fb3+Pn6/9oADAMBAAIRAxEAPwC3RRRX40fxOf/Z";
 
+        [TestCase(24576)]
+        [TestCase(24577)]
+        [TestCase(24578)]
+        public void LargeJpegEmbeddingMatchesWholeFileBase64(int length)
+        {
+            // Insert a JPEG comment to exercise full chunks and both padding lengths.
+            byte[] original = Convert.FromBase64String(GreenJpeg);
+            byte[] jpeg = new byte[length];
+            int commentLength = length - original.Length - 2;
+            jpeg[0] = 0xff;
+            jpeg[1] = 0xd8;
+            jpeg[2] = 0xff;
+            jpeg[3] = 0xfe;
+            jpeg[4] = (byte)(commentLength >> 8);
+            jpeg[5] = (byte)(commentLength & 255);
+            Array.Copy(original, 2, jpeg, 4 + commentLength, original.Length - 2);
+
+            string expected = Animation(string.Empty, "data:image/jpeg;base64," + Convert.ToBase64String(jpeg), 1);
+            string actual = LottieImageAssets.Prepare(Animation("images/", "large.jpg"), _ => jpeg);
+            Assert.AreEqual(expected, actual);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void JpegRendersExpectedPixels(bool alreadyEmbedded)
