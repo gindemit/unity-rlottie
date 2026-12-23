@@ -21,7 +21,7 @@ from native_contract import external_fresh
 ROOT = Path(__file__).resolve().parents[2]
 PREFIX = 'webgl-native-state-trace.'
 BASE_PLUGIN = 'fb79649601b8bdf61bc7718d4c4f7b2127076db6b9a7c246007bcf251615bda9'
-BASE_RLOTTIE = 'b17cda443208f9c746a6610e8edee79257684fdd8ae39f93f8df3a1263d908da'
+BASE_RLOTTIE = 'f54e2c2dac771655f1ab43b619a6dcf16256200711b6ed1e1311b50cef3b19b9'
 ADDED = sorted('lottie_webgl_trace_' + name for name in ('arm', 'copy', 'issue', 'register', 'request'))
 NEW_UNDEFINED = {'emscripten_webgl_get_current_context', 'emscripten_webgl_get_context_attributes',
                  'emscripten_is_webgl_context_lost', 'emscripten_get_heap_size'}

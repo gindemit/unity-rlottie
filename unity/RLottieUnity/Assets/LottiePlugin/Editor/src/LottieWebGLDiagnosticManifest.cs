@@ -153,7 +153,7 @@ namespace RLottie
     internal sealed class LottieWebGLDiagnosticManifest
     {
         internal const string PluginHash = "fb79649601b8bdf61bc7718d4c4f7b2127076db6b9a7c246007bcf251615bda9";
-        internal const string RlottieHash = "b17cda443208f9c746a6610e8edee79257684fdd8ae39f93f8df3a1263d908da";
+        internal const string RlottieHash = "f54e2c2dac771655f1ab43b619a6dcf16256200711b6ed1e1311b50cef3b19b9";
         internal static readonly string[] AddedSymbols = {
             "lottie_webgl_trace_arm", "lottie_webgl_trace_copy", "lottie_webgl_trace_issue",
             "lottie_webgl_trace_register", "lottie_webgl_trace_request"

@@ -1,5 +1,20 @@
 # WebGL archive provenance
 
+## Stable 0.9.2 archives
+
+Both archives of all four variants were rebuilt from `65d2756c` with
+rlottie dependency `ade90958af8d39f385851f9906f54a5db6ae4b9e` in Release mode with native tracing disabled. The new
+dependency parses shapes the same wherever their `ty` field is. The raster worker
+sidecars are relinked from these archives. The inactive `Plugins/WebGL` archives come from
+[native build 51388199213](https://github.com/gindemit/unity-rlottie/actions/runs/51388199213).
+
+| Archive variant | Unity editor toolchain | Plugin SHA-256 | rlottie SHA-256 |
+|---|---|---|---|
+| Legacy | 2022.3.62f3 | `ebf5903a3278694ee4c5f2d42a517001d9fff6b436001c859f38857b02c94f84` | `f092c4c4847cb3e770c9535443abb0fd7f27976082eb053b6493f61fd2b9a17e` |
+| Legacy2021 | 2021.3.45f2 | `cfafa4a0e84c841b45547544c8be5b33c6048f8553feabd9080022694bcb4255` | `f87b0ffcb56a85491a5c389f11e4e76f4632243efe954c5e59d126112381a933` |
+| Legacy2019 | 2019.4.41f2 | `8a2539b13d4314de389c4770e543926c625c386c5809f0b200f9eb320aebf5a5` | `d0752474f2ee641b2c6ea5c40d2c6682d15d05eca647411010f921213784e2d9` |
+| WasmExceptions | 6000.5.3f1 | `fb79649601b8bdf61bc7718d4c4f7b2127076db6b9a7c246007bcf251615bda9` | `f54e2c2dac771655f1ab43b619a6dcf16256200711b6ed1e1311b50cef3b19b9` |
+
 ## Stable 0.6.0 plugin archives
 
 The four Unity-specific WebGL plugin archives were rebuilt from

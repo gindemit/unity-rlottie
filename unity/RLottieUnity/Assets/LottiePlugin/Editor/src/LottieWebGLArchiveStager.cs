@@ -50,13 +50,13 @@ namespace RLottie
             "  assetBundleVariant: \n";
 
         private static readonly string LegacyPluginHash = "ebf5903a3278694ee4c5f2d42a517001d9fff6b436001c859f38857b02c94f84";
-        private static readonly string LegacyRlottieHash = "754e15e226e819e83bc0d6e8e1ea22a8b1bf882c304ef1b2361bd4a2b7762cbb";
+        private static readonly string LegacyRlottieHash = "f092c4c4847cb3e770c9535443abb0fd7f27976082eb053b6493f61fd2b9a17e";
         private static readonly string Legacy2021PluginHash = "cfafa4a0e84c841b45547544c8be5b33c6048f8553feabd9080022694bcb4255";
-        private static readonly string Legacy2021RlottieHash = "b5078d63c82615a8ad23940d5a67d49a6f01c0e40ebe3efea0142e16932b141c";
-        private static readonly string Legacy2019PluginHash = "27ee2ef01e349c435e083f4d2b71a4175f7fbd7d39519c4c1d393a57a9542d87";
-        private static readonly string Legacy2019RlottieHash = "627a6003cb0a479da6e9e8c3114155549054ce2b3c4a5d5397abd2e50d58df1a";
+        private static readonly string Legacy2021RlottieHash = "f87b0ffcb56a85491a5c389f11e4e76f4632243efe954c5e59d126112381a933";
+        private static readonly string Legacy2019PluginHash = "8a2539b13d4314de389c4770e543926c625c386c5809f0b200f9eb320aebf5a5";
+        private static readonly string Legacy2019RlottieHash = "d0752474f2ee641b2c6ea5c40d2c6682d15d05eca647411010f921213784e2d9";
         private static readonly string WasmPluginHash = "fb79649601b8bdf61bc7718d4c4f7b2127076db6b9a7c246007bcf251615bda9";
-        private static readonly string WasmRlottieHash = "b17cda443208f9c746a6610e8edee79257684fdd8ae39f93f8df3a1263d908da";
+        private static readonly string WasmRlottieHash = "f54e2c2dac771655f1ab43b619a6dcf16256200711b6ed1e1311b50cef3b19b9";
 
         public int callbackOrder { get { return int.MinValue; } }
 
