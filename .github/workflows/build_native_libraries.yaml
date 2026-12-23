@@ -157,6 +157,15 @@ jobs:
 
           # 7) Create universal binaries into Darwin/ (no arch subfolder)
           lipo -create "$ARM64_DYLIB" "$X64_DYLIB" -output ../../out/Release/Plugins/Darwin/libLottiePlugin.dylib
+          LIB=../../out/Release/Plugins/Darwin/libLottiePlugin.dylib
+          for arch in x86_64 arm64; do
+            minimum="$(xcrun vtool -arch "$arch" -show-build "$LIB" | awk '$1 == "minos" || $1 == "version" { print $2; exit }')"
+            echo "$arch minimum macOS: $minimum"
+            case "$arch:$minimum" in
+              x86_64:10.13|arm64:11.0) ;;
+              *) echo "::error::Unexpected minimum macOS for $arch: $minimum"; exit 1 ;;
+            esac
+          done
 
           # librlottie is a static lib — lipo can merge it too if both variants exist
           if [[ -f "$ARM64_RLOTTIE" && -f "$X64_RLOTTIE" ]]; then

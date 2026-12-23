@@ -114,8 +114,13 @@ bool EnsureTextureMetal(lottie_animation_wrapper* animation, InstanceState* stat
         return false;
     }
 
+    // rlottie writes sRGB-encoded bytes. Metal decodes them while sampling only
+    // when the texture itself has an sRGB format, so Linear projects ask for one.
+    // replaceRegion copies raw bytes for both formats and never re-encodes them.
+    const bool useSrgb = state->preferSRGBSampling;
     MTLTextureDescriptor* descriptor =
-        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:(useSrgb ? MTLPixelFormatBGRA8Unorm_sRGB
+                                                                          : MTLPixelFormatBGRA8Unorm)
                                                            width:width
                                                           height:height
                                                        mipmapped:NO];
@@ -143,7 +148,8 @@ bool EnsureTextureMetal(lottie_animation_wrapper* animation, InstanceState* stat
     state->nativeTex = state->metal.metalTex;
     state->texW = width;
     state->texH = height;
-    LottieLogInfo(animation, "[Lottie] Metal texture created successfully (size=%dx%d)", width, height);
+    LottieLogInfo(animation, "[Lottie] Metal texture created successfully (size=%dx%d, format=%s)", width, height,
+        useSrgb ? "BGRA8Unorm_sRGB" : "BGRA8Unorm");
     return true;
 }
 

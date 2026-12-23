@@ -211,6 +211,18 @@ namespace LottiePlugin
                    deviceType == UnityEngine.Rendering.GraphicsDeviceType.Direct3D12;
         }
 
+        // rlottie pixels are sRGB-encoded. In Linear projects a plugin-owned texture
+        // needs an sRGB native format so that sampling decodes them. Unity does not
+        // add the conversion for an external texture whose own format is linear.
+        internal static bool PrefersSrgbNativeTexture(
+            UnityEngine.Rendering.GraphicsDeviceType deviceType,
+            ColorSpace colorSpace)
+        {
+            return colorSpace == ColorSpace.Linear &&
+                   (IsDirect3DDevice(deviceType) ||
+                    deviceType == UnityEngine.Rendering.GraphicsDeviceType.Metal);
+        }
+
         private static bool IsUnityOwnedOpenGLUploadDevice(UnityEngine.Rendering.GraphicsDeviceType deviceType)
         {
             return deviceType == UnityEngine.Rendering.GraphicsDeviceType.OpenGLCore ||
@@ -682,7 +694,7 @@ namespace LottiePlugin
                 _ownsPixelData = false;
                 _lottieRenderData.buffer = null;
                 bool isDirect3D = IsDirect3DDevice(deviceType);
-                bool preferSrgbSampling = isDirect3D && QualitySettings.activeColorSpace == ColorSpace.Linear;
+                bool preferSrgbSampling = PrefersSrgbNativeTexture(deviceType, QualitySettings.activeColorSpace);
                 _nativeTexturePtr = NativeBridge.LottieCreateTexture(
                     _animationWrapperIntPtr,
                     (int)width,
@@ -697,9 +709,10 @@ namespace LottiePlugin
                     return;
                 }
 
-                // In Linear projects we request sRGB native textures on D3D and expose them as
-                // non-linear external textures so Unity applies sRGB sampling correctly.
-                // In Gamma projects we keep the previous linear external texture path.
+                // In Linear projects we request sRGB native textures on D3D and Metal and expose
+                // them as non-linear external textures so Unity applies sRGB sampling correctly.
+                // In Gamma projects D3D keeps the linear external texture path, while Metal keeps
+                // its non-linear wrapper around an UNORM texture; neither converts on sampling.
                 bool linearExternalTexture = isDirect3D && !preferSrgbSampling;
                 try
                 {

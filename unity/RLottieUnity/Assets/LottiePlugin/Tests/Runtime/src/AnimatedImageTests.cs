@@ -45,6 +45,22 @@ namespace LottiePlugin.Tests.Runtime
             Assert.AreEqual(expected, method.Invoke(null, new object[] { deviceType }));
         }
 
+        [TestCase(UnityEngine.Rendering.GraphicsDeviceType.Direct3D11, ColorSpace.Linear, true)]
+        [TestCase(UnityEngine.Rendering.GraphicsDeviceType.Direct3D12, ColorSpace.Linear, true)]
+        [TestCase(UnityEngine.Rendering.GraphicsDeviceType.Metal, ColorSpace.Linear, true)]
+        [TestCase(UnityEngine.Rendering.GraphicsDeviceType.Direct3D11, ColorSpace.Gamma, false)]
+        [TestCase(UnityEngine.Rendering.GraphicsDeviceType.Direct3D12, ColorSpace.Gamma, false)]
+        [TestCase(UnityEngine.Rendering.GraphicsDeviceType.Metal, ColorSpace.Gamma, false)]
+        [TestCase(UnityEngine.Rendering.GraphicsDeviceType.Vulkan, ColorSpace.Linear, false)]
+        [TestCase(UnityEngine.Rendering.GraphicsDeviceType.OpenGLCore, ColorSpace.Linear, false)]
+        public void PluginOwnedTextureUsesSrgbFormatOnlyInLinearProjects(
+            UnityEngine.Rendering.GraphicsDeviceType deviceType,
+            ColorSpace colorSpace,
+            bool expected)
+        {
+            Assert.AreEqual(expected, LottieAnimation.PrefersSrgbNativeTexture(deviceType, colorSpace));
+        }
+
         [UnityTest]
         public IEnumerator CheckAwakeFunctionality()
         {

@@ -44,6 +44,21 @@ both iOS pipelines pass it on device, so the behavior is specific to HDRP on mac
 standalone. The check is new (`ef510a1`, 2026-09-07), so this is first evidence for
 this combination, not a proven regression.
 
+### Update 2026-12-23: Linear color space, not HDRP
+
+HDRP was the only macOS or iOS project above that used Linear color space. The Unity
+6000.5.3f1 Built-in and URP projects are set to Gamma (`m_ActiveColorSpace: 0`), where
+the check expects the raw value 36, so their passes never covered this path. The Metal
+backend always created a `BGRA8Unorm` texture and ignored the requested color space,
+so every Linear Metal project should be affected, including Built-in, URP and iOS.
+
+The source now creates `BGRA8Unorm_sRGB` textures for Linear projects on Metal, as the
+Direct3D backends already did. Gamma projects keep `BGRA8Unorm`. This is **not yet
+verified on a device**, and the macOS and iOS libraries in the package must be rebuilt
+before it takes effect. `.github/workflows/macos-metal-smoke.yaml` renders Linear
+Built-in, URP and HDRP players and a Gamma Built-in player with both the fix and
+release 0.9.1, which must still show the defect. It does not cover iOS.
+
 ## Not covered
 
 Windows, Linux, Android, WebGL, and the HDRP editor-vs-standalone comparison for the

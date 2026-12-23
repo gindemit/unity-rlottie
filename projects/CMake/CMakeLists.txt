@@ -107,6 +107,12 @@ if(LOTTIE_WEBGL_NATIVE_STATE_TRACE)
 elseif(NOT LOTTIE_WEBGL_TRACE_OUTPUT_ROOT STREQUAL "")
     message(FATAL_ERROR "LOTTIE_WEBGL_TRACE_OUTPUT_ROOT requires trace ON")
 endif()
+# Without a target, Xcode requires the build machine's own macOS version. Match the
+# oldest version Unity players target; arm64 slices are raised to 11.0 by the linker.
+if(RLOTTIE_OSX AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version" FORCE)
+endif()
+
 project(LottiePlugin)
 
 include(CTest)

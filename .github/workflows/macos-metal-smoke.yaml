@@ -1,0 +1,241 @@
+name: macOS Metal rendering assertions
+
+# Builds macOS smoke players from the old Unity 6000.5.3f1 pipeline projects with the
+# plugin package and native library of the commit under test, then renders them on a
+# hosted Apple Silicon runner. The "control" variant uses an earlier ref and succeeds
+# only if that ref still shows the known Linear color defect.
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: fix = dispatched commit must pass, control = control_ref must show the defect
+        type: choice
+        options: [both, fix, control]
+        default: both
+      pipelines:
+        description: Render pipelines to cover (builtin includes a Gamma player)
+        type: choice
+        options: [all, builtin, urp, hdrp]
+        default: all
+      control_ref:
+        description: Tag or commit without the fix
+        type: string
+        default: 0.9.1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-metal-smoke-${{ github.ref }}-${{ inputs.variant }}-${{ inputs.pipelines }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      variants: ${{ steps.plan.outputs.variants }}
+      players: ${{ steps.plan.outputs.players }}
+    steps:
+      - id: plan
+        shell: python
+        env:
+          VARIANT: ${{ inputs.variant }}
+          PIPELINES: ${{ inputs.pipelines }}
+          CONTROL_REF: ${{ inputs.control_ref }}
+        run: |
+          import json, os
+          refs = {"fix": os.environ["GITHUB_SHA"], "control": os.environ["CONTROL_REF"]}
+          variants = [{"variant": name, "ref": ref} for name, ref in refs.items()
+                      if os.environ["VARIANT"] in ("both", name)]
+          projects = [
+              ("builtin", "BuiltIn", "Linear", "unity/6000.5.3f1"),
+              ("builtin", "BuiltIn", "Gamma", "unity/6000.5.3f1"),
+              ("urp", "URP", "Linear", "unity/6000.5.3f1-urp"),
+              ("hdrp", "HDRP", "Linear", "unity/6000.5.3f1-hdrp"),
+          ]
+          players = [
+              {**variant, "id": f"{variant['variant']}-{key}-{space.lower()}", "pipeline": pipeline,
+               "color_space": space, "project_ref": project_ref,
+               # Gamma never had the defect, so the control must pass there too.
+               "expect_defect": variant["variant"] == "control" and space == "Linear"}
+              for variant in variants for key, pipeline, space, project_ref in projects
+              if os.environ["PIPELINES"] in ("all", key)]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"variants={json.dumps({'include': variants})}\n")
+              output.write(f"players={json.dumps({'include': players})}\n")
+
+  native:
+    name: Native library (${{ matrix.variant }})
+    needs: plan
+    # Same image as the released library's build.
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.variants) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          submodules: recursive
+      - name: Build universal library
+        shell: bash
+        working-directory: projects/CMake
+        run: |
+          set -euo pipefail
+          for arch in arm64 x86_64; do
+            cmake -S . -B "buildOSX_$arch" -G Xcode -DRLOTTIE_OSX=1 -DCMAKE_OSX_ARCHITECTURES="$arch" \
+              -DUSE_UNITY_PLUGINAPI=ON -DUNITY_PLUGINAPI_DIR="$GITHUB_WORKSPACE/dependency/unity-pluginapi"
+            cmake --build "buildOSX_$arch" --config Release
+          done
+          mkdir -p "$RUNNER_TEMP/native"
+          lipo -create \
+            "$(find buildOSX_arm64 -type f -name libLottiePlugin.dylib -print -quit)" \
+            "$(find buildOSX_x86_64 -type f -name libLottiePlugin.dylib -print -quit)" \
+            -output "$RUNNER_TEMP/native/libLottiePlugin.dylib"
+          lipo -info "$RUNNER_TEMP/native/libLottiePlugin.dylib"
+          shasum -a 256 "$RUNNER_TEMP/native/libLottiePlugin.dylib"
+          # Releases up to 0.9.1 targeted the build machine's macOS, so only check the fix.
+          if [ "${{ matrix.variant }}" = fix ]; then
+            LIB="$RUNNER_TEMP/native/libLottiePlugin.dylib"
+            for arch in x86_64 arm64; do
+              minimum="$(xcrun vtool -arch "$arch" -show-build "$LIB" | awk '$1 == "minos" || $1 == "version" { print $2; exit }')"
+              echo "$arch minimum macOS: $minimum"
+              case "$arch:$minimum" in
+                x86_64:10.13|arm64:11.0) ;;
+                *) echo "::error::Unexpected minimum macOS for $arch: $minimum"; exit 1 ;;
+              esac
+            done
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-metal-native-${{ matrix.variant }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/native/libLottiePlugin.dylib
+          if-no-files-found: error
+
+  build:
+    name: Build ${{ matrix.id }}
+    needs: [plan, native]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.players) }}
+    steps:
+      - name: Check out the plugin under test
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: source
+      - name: Check out the current smoke scene code
+        uses: actions/checkout@v4
+        with:
+          path: harness
+      - name: Check out the pipeline project
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.project_ref }}
+          path: project
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-metal-native-${{ matrix.variant }}-${{ github.run_id }}
+          path: native
+
+      - name: Overlay plugin, native library and smoke code
+        shell: bash
+        run: |
+          set -euo pipefail
+          assets=project/unity/RLottieUnity/Assets
+          mkdir replaced
+          overlay() {
+            # Move the old copy out of the project so none of its files remain in the build.
+            mv "$assets/$2" "$assets/$2.meta" replaced/
+            cp -a "$1/unity/RLottieUnity/Assets/$2" "$1/unity/RLottieUnity/Assets/$2.meta" "$assets/"
+          }
+          overlay source LottiePlugin
+          for name in scr LottieBenchmark Resources StreamingAssets; do
+            overlay harness "$name"
+          done
+          cp -f native/libLottiePlugin.dylib "$assets/LottiePlugin/Plugins/OSX/libLottiePlugin.dylib"
+          for repository in source harness project; do
+            echo "$repository: $(git -C "$repository" rev-parse HEAD)"
+          done
+          sha256sum native/libLottiePlugin.dylib
+
+      - name: Build player
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: project/unity/RLottieUnity
+          targetPlatform: StandaloneOSX
+          buildMethod: RLottie.CI.BuildMatrix.Build
+          versioning: None
+          allowDirtyBuild: true
+          customParameters: >-
+            -ciTarget macOS -ciPipeline ${{ matrix.pipeline }} -ciGraphicsApi Auto
+            -ciColorSpace ${{ matrix.color_space }}
+            -ciOutputPath /github/workspace/player/RLottieSmoke.app
+
+      - name: Pack player
+        shell: bash
+        run: |
+          set -euo pipefail
+          built="$(find player/RLottieSmoke.app -type f -name libLottiePlugin.dylib -print -quit)"
+          test -n "$built"
+          if ! cmp -s "$built" native/libLottiePlugin.dylib; then
+            echo "::warning::Unity changed the native library while packaging it: $built"
+          fi
+          # Artifacts drop executable bits and symlinks, so keep the bundle in an archive.
+          tar -C player -czf macos-player.tgz RLottieSmoke.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-metal-player-${{ matrix.id }}-${{ github.run_id }}
+          path: macos-player.tgz
+          if-no-files-found: error
+
+  render:
+    name: Render ${{ matrix.id }}
+    needs: [plan, build]
+    # One failed player build must not hide the results of the others.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result != 'skipped' }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.players) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-metal-player-${{ matrix.id }}-${{ github.run_id }}
+          path: artifacts
+      - name: Unpack and sign player
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          tar -C artifacts -xzf artifacts/macos-player.tgz
+          # Unity on Linux cannot sign the bundle, and arm64 macOS refuses unsigned code.
+          codesign --force --deep --sign - artifacts/RLottieSmoke.app
+          codesign --verify --deep artifacts/RLottieSmoke.app
+          file artifacts/RLottieSmoke.app/Contents/MacOS/*
+          system_profiler SPDisplaysDataType
+      - name: Run rendered-player assertions
+        shell: pwsh
+        run: >-
+          ./scripts/ci/run-macos-player-smoke.ps1
+          -Player artifacts/RLottieSmoke.app -LogFile artifacts/Player.log
+          -ExpectedColorSpace ${{ matrix.color_space }}
+          -ExpectedPipeline ${{ matrix.pipeline }}
+          -ExpectColorDefect:$${{ matrix.expect_defect }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-metal-results-${{ matrix.id }}-${{ github.run_id }}
+          path: |
+            artifacts/Player.log
+            artifacts/Player.log.smoke.json
