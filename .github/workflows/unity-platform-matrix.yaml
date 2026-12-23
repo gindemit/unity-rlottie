@@ -232,6 +232,15 @@ jobs:
           -OutputDirectory artifacts/webgl
           -VirtualTimeBudgetMilliseconds 120000
 
+      - name: Run WebGL upload-failure assertions
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: >-
+          ./scripts/ci/run-webgl-browser-smoke.ps1
+          -SkipBuild -WebGLVersion 2 -ColorSpace ${{ matrix.color_space }}
+          -OutputDirectory artifacts/webgl -FailNativeUploads
+          -VirtualTimeBudgetMilliseconds 120000
+
       - name: Upload browser results
         if: always()
         uses: actions/upload-artifact@v4
@@ -240,6 +249,8 @@ jobs:
           path: |
             artifacts/webgl/browser.log
             artifacts/webgl/smoke-result.json
+            artifacts/webgl/browser-upload-failure.log
+            artifacts/webgl/smoke-result-upload-failure.json
           if-no-files-found: warn
 
   linux_vulkan_smoke:

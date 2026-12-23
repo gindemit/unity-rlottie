@@ -132,6 +132,7 @@ namespace LottiePlugin
         private bool _vulkanReregisterAttempted;
         private bool _openGLReregisterAttempted;
         private bool _webGLReregisterAttempted;
+        private ulong _uploadSnapshotAtRetry;
         private static bool sVulkanNativeUploadLogged;
         private static bool sVulkanFallbackLogged;
         private static bool sOpenGLNativeUploadLogged;
@@ -433,8 +434,14 @@ namespace LottiePlugin
 
         private void ReportFrameUpload(int frame, bool queued)
         {
-            if (FramePresented == null || _disposed)
+            if (_disposed)
                 return;
+#if !(UNITY_WEBGL && !UNITY_EDITOR)
+            // WebGL also watches without a listener, to recover a failed upload
+            // of an animation that is not drawn again.
+            if (FramePresented == null)
+                return;
+#endif
             if (queued)
             {
                 LottieUploadPump.WatchFrameUpload(this);
@@ -447,13 +454,18 @@ namespace LottiePlugin
 
         internal void PollFrameUpload()
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (_disposed)
+#else
             if (_disposed || FramePresented == null)
+#endif
             {
                 LottieUploadPump.ForgetFrameUpload(this);
                 return;
             }
 
-            if (NativeBridge.LottieGetFrameUploadStatus(_animationWrapperIntPtr, out ulong snapshot) == 0)
+            bool pending = NativeBridge.LottieGetFrameUploadStatus(_animationWrapperIntPtr, out ulong snapshot) != 0;
+            if (!pending)
                 LottieUploadPump.ForgetFrameUpload(this);
             if (snapshot != 0 && snapshot != _lastNativeFrameUpload)
             {
@@ -461,6 +473,10 @@ namespace LottiePlugin
                 try { FramePresented?.Invoke(this, unchecked((int)snapshot)); }
                 catch (Exception exception) { Debug.LogException(exception); }
             }
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (!pending)
+                RecoverFailedWebGLUpload();
+#endif
         }
 
         private unsafe void CreateRenderDataTexture2DMarshalToNative(uint width, uint height, bool requireTexture2D)

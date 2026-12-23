@@ -60,6 +60,15 @@ static class Program
         Tick(pump, 0, 0);
         Expect(LottieWebGLNativeStateTrace.Issued == 3, "empty snapshot must not reserve trace events");
 #endif
+        LottieScheduler.MaxUploadsPerFrame = 128;
+        var finished = new LottieAnimation { ForgetOnPoll = true };
+        var waiting = new LottieAnimation();
+        typeof(LottieUploadPump).GetField("sInstance", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, pump);
+        LottieUploadPump.WatchFrameUpload(finished);
+        LottieUploadPump.WatchFrameUpload(waiting);
+        Tick(pump, 0, 0);
+        Tick(pump, 0, 0);
+        Expect(finished.Polls == 1 && waiting.Polls == 2, "watched animations must be polled until forgotten");
         Console.WriteLine("Upload pump scheduling tests passed.");
     }
 }
@@ -98,6 +107,16 @@ namespace LottiePlugin
         public static int IssueEvent() => 1 + ++Issued;
     }
 #endif
+    internal sealed class LottieAnimation
+    {
+        public int Polls;
+        public bool ForgetOnPoll;
+        internal void PollFrameUpload()
+        {
+            Polls++;
+            if (ForgetOnPoll) LottieUploadPump.ForgetFrameUpload(this);
+        }
+    }
     internal static class LottieScheduler { public static int MaxUploadsPerFrame; }
     internal sealed class LottieSchedulerReset : UnityEngine.MonoBehaviour { }
 }

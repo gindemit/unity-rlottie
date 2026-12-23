@@ -26,14 +26,18 @@ namespace UnityEngine
         public static string buildGUID { get { Check(); GuidReads++; return "HOST-STUB-GUID"; } }
     }
     public static class Time { public static int frameCount; }
+    public static class Debug { public static void LogException(Exception exception) { throw exception; } }
     public sealed class Texture2D
     {
-        public int width = 32, height = 48, Applies;
+        public int width = 32, height = 48, Applies, Loaded = -1, Shown = -1;
         public bool ThrowNextApply;
+        public void LoadRawTextureData(int frame) { Loaded = frame; }
+        public void UpdateExternalTexture(IntPtr texture) { }
         public void Apply(bool updateMipmaps, bool makeNoLongerReadable)
         {
             Applies++;
             if (ThrowNextApply) { ThrowNextApply = false; throw new InvalidOperationException("Stub Apply failure"); }
+            Shown = Loaded;
         }
     }
     public static class JsonUtility
@@ -48,28 +52,144 @@ namespace LottiePlugin
     {
         internal static int Available = 1, RequestResult = 1, Checks, Requests;
         internal static int LottieIsWebGLUploadAvailable(IntPtr animation) { Checks++; return Available; }
-        internal static int LottieRequestWebGLTextureUpload(IntPtr animation, IntPtr data) { Requests++; return RequestResult; }
+        internal static int LottieRequestWebGLTextureUpload(IntPtr animation, IntPtr data)
+        { Requests++; Pending = RequestResult != 0; return RequestResult; }
+
+        // Render-thread model: a callback consumes one pending upload.
+        internal static bool Pending;
+        internal static ulong Snapshot;
+        internal static int LottieGetFrameUploadStatus(IntPtr animation, out ulong snapshot)
+        { snapshot = Snapshot; return Pending ? 1 : 0; }
+        internal static void Pump(bool succeeds)
+        {
+            if (!Pending) return;
+            Pending = false;
+            Available = succeeds ? 1 : 0;
+            if (succeeds) Snapshot += 1UL << 32;
+        }
+
+        internal static int Renders, RenderResult;
+        internal static int LottieIsOpenGLUploadAvailable(IntPtr animation) => Available;
+        internal static int LottieIsVulkanUploadAvailable(IntPtr animation) => Available;
+        internal static int LottieRenderImmediately(IntPtr animation, IntPtr data, int frame, bool aspect, bool convert)
+        { Renders++; return RenderResult; }
+        internal static void LottieUpdateTexture(IntPtr animation) { Requests++; Pending = true; }
+        internal static IntPtr LottieGetNativeTexturePtr(IntPtr animation) => IntPtr.Zero;
     }
     internal static class LottieUploadPump
     {
         internal static int Ensures;
+        internal static readonly HashSet<LottieAnimation> Watches = new HashSet<LottieAnimation>();
         internal static void EnsureInstance() { Ensures++; }
+        internal static void WatchFrameUpload(LottieAnimation animation) { Watches.Add(animation); }
+        internal static void ForgetFrameUpload(LottieAnimation animation) { Watches.Remove(animation); }
     }
     public sealed partial class LottieAnimation
     {
         public Texture2D Texture = new Texture2D();
         public LottieTextureUploadBackend TextureUploadBackend = LottieTextureUploadBackend.NativeWebGL;
-        private bool _webGLReregisterAttempted;
+        private bool _webGLReregisterAttempted, _openGLReregisterAttempted, _vulkanReregisterAttempted;
+        private ulong _uploadSnapshotAtRetry, _lastNativeFrameUpload;
+        private bool _disposed = false, _usesUnityOwnedWebGLTexture = true;
+        private bool _usesUnityOwnedOpenGLTexture = false, _usesUnityOwnedNativeTexture = false;
+        private IntPtr _nativeTexturePtr;
+        private int _pixelData; // The CPU frame, identified by its frame number.
+        private bool _asyncDrawWasCalled;
+        public int CurrentFrame;
+        public event Action<LottieAnimation, int> FramePresented;
         private IntPtr _animationWrapperIntPtr = new IntPtr(1), _lottieRenderDataIntPtr = new IntPtr(2);
         public bool RegisterResult = true;
         public int Registers, Fallbacks;
-        private bool TryRegisterUnityOwnedWebGLTexture(uint width, uint height) { Registers++; return RegisterResult; }
+        public bool RegisterRestoresUpload;
+        private bool TryRegisterUnityOwnedWebGLTexture(uint width, uint height) => Register();
+        private bool TryRegisterUnityOwnedTexture(uint width, uint height) => Register();
+        private bool Register()
+        {
+            Registers++;
+            if (RegisterResult && RegisterRestoresUpload) { NativeBridge.Available = 1; NativeBridge.Pending = false; }
+            return RegisterResult;
+        }
         private void UseWebGLManagedTextureUploadFallback(string reason)
-        { Fallbacks++; TextureUploadBackend = LottieTextureUploadBackend.WebGLManagedTextureUpload; }
-        public static void HostInitialize() => InitializeWebGLUploadDiagnostics();
+        {
+            Fallbacks++; TextureUploadBackend = LottieTextureUploadBackend.WebGLManagedTextureUpload;
+            _usesUnityOwnedWebGLTexture = false;
+        }
+        internal void RecoverFromNativeUploadFailure(string reason)
+        { Fallbacks++; TextureUploadBackend = LottieTextureUploadBackend.ManagedTextureUpload; }
+        private void LogVulkanApplyFallback() { }
         public void HostRequest() => RequestTextureUpload();
+        public bool HostAsyncPending { set { _asyncDrawWasCalled = value; } }
+        public void HostUse(bool openGL) { _usesUnityOwnedOpenGLTexture = openGL; _usesUnityOwnedNativeTexture = !openGL; }
+        // Follows PlatformDrawOneFrame after rlottie has rendered the CPU frame.
+        public void HostDraw(int frame)
+        {
+            CurrentFrame = _pixelData = frame;
+            ReportFrameUpload(frame, RequestTextureUpload());
+        }
+#if UNITY_WEBGL
+        public static void HostInitialize() => InitializeWebGLUploadDiagnostics();
+#endif
     }
 }
+#if !UNITY_WEBGL
+internal static class Program
+{
+    private static readonly List<string> Passed = new List<string>();
+    private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static void Test(string name, Action<LottieAnimation> body)
+    {
+        foreach (bool openGL in new[] { true, false })
+        {
+            NativeBridge.Available = 1; NativeBridge.Pending = false; NativeBridge.Snapshot = 0; NativeBridge.Requests = 0;
+            NativeBridge.Renders = NativeBridge.RenderResult = 0;
+            var a = new LottieAnimation { RegisterRestoresUpload = true };
+            a.HostUse(openGL);
+            body(a);
+            Check(a.Texture.Applies == 0, "Unity's texture has no CPU copy of the frame to apply");
+            string label = (openGL ? "OpenGL " : "Vulkan ") + name;
+            Passed.Add(label); Console.WriteLine("PASS " + label);
+        }
+    }
+    private static int Main()
+    {
+        try
+        {
+            Test("retry renders and submits the lost frame again", a =>
+            {
+                NativeBridge.Available = 0; a.HostDraw(7);
+                Check(a.Registers == 1 && NativeBridge.Renders == 1 && NativeBridge.Requests == 1 && a.Fallbacks == 0,
+                    "Expected one registration, render and upload request");
+            });
+            Test("uploads that keep failing reach managed upload after one retry", a =>
+            {
+                int draws = 0;
+                while (a.Fallbacks == 0 && draws < 20) { a.HostDraw(draws++); NativeBridge.Pump(false); }
+                Check(a.Fallbacks == 1 && a.Registers == 1, "Expected one retry before managed upload");
+            });
+            Test("successful upload permits a later retry", a =>
+            {
+                NativeBridge.Available = 0; a.HostDraw(0); NativeBridge.Pump(true);
+                a.HostDraw(1); NativeBridge.Pump(false); a.HostDraw(2);
+                Check(a.Registers == 2 && a.Fallbacks == 0, "The first retry succeeded, so another is allowed");
+            });
+            Test("failed registration uses managed upload", a =>
+            {
+                a.RegisterResult = false; NativeBridge.Available = 0; a.HostDraw(0);
+                Check(a.Fallbacks == 1 && NativeBridge.Requests == 0, "Expected managed upload");
+            });
+            Test("failed render after registration uses managed upload", a =>
+            {
+                NativeBridge.RenderResult = 1; NativeBridge.Available = 0; a.HostDraw(0);
+                Check(a.Fallbacks == 1 && NativeBridge.Requests == 0, "Expected managed upload");
+            });
+            Console.WriteLine("RESULT " + JsonSerializer.Serialize(new { passed = Passed.Count, failed = 0,
+                runtime = Environment.Version.ToString(), scope = "Actual source-sliced C# request method; Unity/native effectors are host stubs", tests = Passed }));
+            return 0;
+        }
+        catch (Exception e) { Console.WriteLine("FAIL " + e); return 1; }
+    }
+}
+#else
 internal static class Program
 {
     private static readonly List<string> Passed = new List<string>();
@@ -80,7 +200,7 @@ internal static class Program
     {
         Application.SetUrl(url); LottieAnimation.HostInitialize(); Time.frameCount = 10;
         NativeBridge.Available = 1; NativeBridge.RequestResult = 1; NativeBridge.Checks = NativeBridge.Requests = 0;
-        LottieUploadPump.Ensures = 0;
+        LottieUploadPump.Ensures = 0; LottieUploadPump.Watches.Clear(); NativeBridge.Pending = false; NativeBridge.Snapshot = 0;
     }
     private static void Test(string name, Action body) { body(); Passed.Add(name); Console.WriteLine("PASS " + name); }
     private static void Counts(JsonElement r, params (string Name, int Value)[] pairs)
@@ -181,7 +301,8 @@ internal static class Program
             Test("Eleven episodes on one instance retain one observed instance", () =>
             {
                 Reset(); var a = new LottieAnimation();
-                for (int i=0;i<11;i++) { NativeBridge.Available=0;a.HostRequest();NativeBridge.Available=1;a.HostRequest(); }
+                for (int i=0;i<11;i++) { NativeBridge.Available=0;a.HostRequest();NativeBridge.Available=1;a.HostRequest();NativeBridge.Pump(true); }
+                Check(a.Registers==11 && a.Fallbacks==0,"Each successful upload must permit a later retry");
                 Counts(Report(), ("eventCount",8),("eventsDropped",3),("instancesWithEvents",1),("uploadChecks",22),("availableZero",11));
             });
             Test("Gate off preserves existing recovery effects and avoids later Unity URL reads", () =>
@@ -192,6 +313,52 @@ internal static class Program
                 Check(Application.UrlReads==1 && Application.GuidReads==0,"Per-upload Unity URL/Guid access");
                 Check(!Report().GetProperty("enabled").GetBoolean(),"Off gate enabled itself");
             });
+            Test("Every recovery Apply shows the current CPU frame", () =>
+            {
+                foreach (string failure in new[] { "retry", "registration", "rejection" })
+                {
+                    Reset(); var a = new LottieAnimation { RegisterResult = failure != "registration" };
+                    if (failure == "rejection") NativeBridge.RequestResult = 0; else NativeBridge.Available = 0;
+                    a.HostDraw(7);
+                    Check(a.Texture.Shown == 7, failure + " showed " + a.Texture.Shown);
+                }
+            });
+            Test("Uploads that keep failing reach managed upload after one retry", () =>
+            {
+                Reset(); var a = new LottieAnimation { RegisterRestoresUpload = true };
+                int draws = 0;
+                while (a.Fallbacks == 0 && draws < 20) { a.HostDraw(++draws); NativeBridge.Pump(false); }
+                Check(a.Fallbacks == 1 && a.Registers == 1 && draws == 4, "Fallbacks=" + a.Fallbacks + " registers=" + a.Registers + " draws=" + draws);
+                Check(a.Texture.Shown == draws, "Fallback did not show the current frame");
+            });
+            Test("Failed upload recovers without another draw or listener", () =>
+            {
+                Reset(); var a = new LottieAnimation { RegisterRestoresUpload = true };
+                a.HostDraw(5);
+                Check(LottieUploadPump.Watches.Contains(a), "Submitted upload is not watched");
+                a.PollFrameUpload();
+                Check(a.Texture.Shown == -1 && LottieUploadPump.Watches.Contains(a), "Pending upload was treated as failed");
+                NativeBridge.Pump(false); a.PollFrameUpload();
+                Check(a.Texture.Shown == 5 && a.Registers == 1 && !LottieUploadPump.Watches.Contains(a), "Lost frame was not recovered");
+            });
+            Test("Recovered frame is reported once", () =>
+            {
+                Reset(); var a = new LottieAnimation { RegisterRestoresUpload = true };
+                var frames = new List<int>(); a.FramePresented += (_, frame) => frames.Add(frame);
+                a.HostDraw(5); NativeBridge.Pump(false); a.PollFrameUpload(); a.PollFrameUpload();
+                Check(frames.SequenceEqual(new[] { 5 }), "Reported " + string.Join(",", frames));
+            });
+            Test("Successful upload is not recovered", () =>
+            {
+                Reset(); var a = new LottieAnimation(); a.HostDraw(5); NativeBridge.Pump(true); a.PollFrameUpload();
+                Check(a.Texture.Applies == 0 && a.Registers == 0 && !LottieUploadPump.Watches.Contains(a), "Unexpected recovery");
+            });
+            Test("Prepared asynchronous frame keeps its own recovery", () =>
+            {
+                Reset(); var a = new LottieAnimation(); a.HostDraw(5); NativeBridge.Pump(false);
+                a.HostAsyncPending = true; a.PollFrameUpload();
+                Check(a.Texture.Applies == 0 && a.Registers == 0, "Poll consumed a prepared frame");
+            });
             Console.WriteLine("RESULT " + JsonSerializer.Serialize(new { passed=Passed.Count,failed=0,
                 runtime=Environment.Version.ToString(), scope="Actual source-sliced C# gate/tracker/request method; Unity/native effectors are host stubs", tests=Passed }));
             return 0;
@@ -199,3 +366,4 @@ internal static class Program
         catch (Exception e) { Console.WriteLine("FAIL " + e); return 1; }
     }
 }
+#endif

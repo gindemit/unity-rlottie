@@ -12,6 +12,8 @@ function Assert-LottieSmokeResult {
         [int] $MinimumSchemaVersion,
         [int] $ExpectedLifecycleCycles,
         [string[]] $RequiredCheckNames,
+        # For runs that replace the standard checks: do not require those too.
+        [switch] $OnlyRequiredChecks,
         [switch] $RequireGraphicsDeviceMetadata,
         [switch] $RequireNativeUpload,
         [switch] $RequireNativeVulkanUpload
@@ -37,7 +39,7 @@ function Assert-LottieSmokeResult {
     if ($MinimumSchemaVersion -gt 0 -and [int] $Result.schemaVersion -lt $MinimumSchemaVersion) {
         throw "$Platform smoke result uses an outdated schema: required>=$MinimumSchemaVersion, actual=$($Result.schemaVersion)."
     }
-    if ($MinimumSchemaVersion -ge 4 -or $ExpectedLifecycleCycles -gt 0) {
+    if (-not $OnlyRequiredChecks -and ($MinimumSchemaVersion -ge 4 -or $ExpectedLifecycleCycles -gt 0)) {
         $RequiredCheckNames = @($RequiredCheckNames) + @(
             'animatedButtonFound', 'animatedImageFound', 'animatedButtonLoaded', 'animatedImageLoaded',
             'animatedButtonStartsAtFirstFrame', 'animatedImageStartsAtFirstFrame', 'animatedImagePlayOnAwake',
@@ -47,7 +49,7 @@ function Assert-LottieSmokeResult {
             'animationLifecycleStress', 'asyncFrameMatchesSync', 'disposedOutputTexturesReleased'
         )
     }
-    if ($MinimumSchemaVersion -ge 5 -or [int] $Result.schemaVersion -ge 5) {
+    if (-not $OnlyRequiredChecks -and ($MinimumSchemaVersion -ge 5 -or [int] $Result.schemaVersion -ge 5)) {
         $RequiredCheckNames = @($RequiredCheckNames) + 'externalImageMatchesEmbedded'
     }
     foreach ($requiredCheckName in @($RequiredCheckNames | Where-Object { $_ })) {

@@ -226,20 +226,9 @@ public sealed class LottieSmokeController : MonoBehaviour
 
         _resultPath = GetArgument(arguments, ResultArgument, string.Empty);
 #if UNITY_WEBGL && !UNITY_EDITOR
-        if (string.IsNullOrEmpty(_resultPath))
+        if (string.IsNullOrEmpty(_resultPath) && HasPageParameter("lottieSmoke=true"))
         {
-            Uri page;
-            if (Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out page))
-            {
-                foreach (string parameter in page.Query.TrimStart('?').Split('&'))
-                {
-                    if (parameter == "lottieSmoke=true")
-                    {
-                        _resultPath = Path.Combine(Application.persistentDataPath, DefaultResultFileName);
-                        break;
-                    }
-                }
-            }
+            _resultPath = Path.Combine(Application.persistentDataPath, DefaultResultFileName);
         }
 #endif
         if (string.IsNullOrEmpty(_resultPath) && Application.platform == RuntimePlatform.Android)
@@ -304,6 +293,14 @@ public sealed class LottieSmokeController : MonoBehaviour
         LottieTextureUploadBackend imageBackend = imageAnimation.TextureUploadBackend;
         _result.animatedButtonUploadBackend = buttonBackend.ToString();
         _result.animatedImageUploadBackend = imageBackend.ToString();
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if (HasPageParameter("lottieFailNativeUploads=true"))
+        {
+            yield return ValidateWebGLUploadFailure(animatedButton, animatedImage);
+            Complete(null);
+            yield break;
+        }
+#endif
         Record("animatedButtonStartsAtFirstFrame", buttonAnimation.CurrentFrame == 0,
             "currentFrame=" + buttonAnimation.CurrentFrame.ToString(CultureInfo.InvariantCulture));
         Record("animatedImageStartsAtFirstFrame", imageAnimation.CurrentFrame == 0,
@@ -401,8 +398,21 @@ public sealed class LottieSmokeController : MonoBehaviour
         }
 
         Debug.Log("[LottieSmoke] Capturing post-click button texture.");
-        var buttonLaterCapture = new PixelCapture();
-        yield return CaptureTexture(buttonAnimation.OutputTexture, buttonAnimation.TextureUploadBackend, buttonLaterCapture);
+        // CurrentFrame advances when an asynchronous draw starts, and its pixels are
+        // uploaded on a later Unity frame. Wait for them as for the image above.
+        PixelCapture buttonLaterCapture;
+        float buttonPixelDeadline = Time.realtimeSinceStartup + AnimationTimeoutSeconds;
+        while (true)
+        {
+            buttonLaterCapture = new PixelCapture();
+            yield return CaptureTexture(buttonAnimation.OutputTexture, buttonAnimation.TextureUploadBackend, buttonLaterCapture);
+            if ((buttonLaterCapture.Succeeded && buttonInitial.Hash != buttonLaterCapture.Signature.Hash) ||
+                Time.realtimeSinceStartup >= buttonPixelDeadline)
+            {
+                break;
+            }
+            yield return new WaitForEndOfFrame();
+        }
         PixelSignature buttonLater = buttonLaterCapture.Signature;
         Record("animatedButtonAcceptsPress", clickReceived, "onClickInvoked=" + clickReceived.ToString(CultureInfo.InvariantCulture));
         Record("animatedButtonAdvancesAfterPress", buttonAnimation.CurrentFrame != buttonStartFrame,
@@ -729,6 +739,102 @@ public sealed class LottieSmokeController : MonoBehaviour
             Record(immediateCheck, pixelsMatch &&
                 native.TextureUploadBackend == LottieTextureUploadBackend.NativeWebGL, details);
         }
+    }
+
+    /// <summary>
+    /// Runs instead of the normal checks when webgl-smoke-server.js makes every
+    /// native upload fail. Registration still succeeds, as it does after a real
+    /// upload error.
+    /// </summary>
+    private IEnumerator ValidateWebGLUploadFailure(AnimatedButton button, AnimatedImage image)
+    {
+        const string singleDrawCheck = "webglFailedUploadShowsSingleDraw";
+        const int firstFrame = 0;
+        const int secondFrame = 30;
+        const int tolerance = 3;
+        TextAsset json = Resources.Load<TextAsset>("device_color_calibration_alpha");
+        if (json == null)
+        {
+            Record(singleDrawCheck, false, "Missing device_color_calibration_alpha resource.");
+            yield break;
+        }
+
+        var managedOptions = new LottieAnimationOptions { UseManagedTextureUpload = true };
+        using (LottieAnimation managed = LottieAnimation.LoadFromJsonData(json.text, string.Empty, 101, 83, managedOptions))
+        using (LottieAnimation native = LottieAnimation.LoadFromJsonData(json.text, string.Empty, 101, 83))
+        {
+            managed.DrawOneFrame(firstFrame);
+            Color32[] managedFirst = ReadPixelsImmediately(managed.OutputTexture);
+            managed.DrawOneFrame(secondFrame);
+            Color32[] managedSecond = ReadPixelsImmediately(managed.OutputTexture);
+            bool distinctFrames = MaximumDifference(managedFirst, managedSecond) > 32;
+
+            LottieTextureUploadBackend initialBackend = native.TextureUploadBackend;
+            native.DrawOneFrame(secondFrame);
+            int difference = byte.MaxValue;
+            int waitedFrames = 0;
+            while (difference > tolerance && waitedFrames < 10)
+            {
+                yield return new WaitForEndOfFrame();
+                waitedFrames++;
+                difference = MaximumDifference(ReadPixelsImmediately(native.OutputTexture), managedSecond);
+            }
+            Record(singleDrawCheck, distinctFrames && difference <= tolerance &&
+                initialBackend == LottieTextureUploadBackend.NativeWebGL,
+                string.Format(CultureInfo.InvariantCulture, "initialBackend={0}, difference={1}, waitedFrames={2}",
+                    initialBackend, difference, waitedFrames));
+
+            // One upload may be retried. After that the instance must stay on
+            // managed upload and show each frame as soon as it is drawn.
+            for (int draw = 0; draw < 4; draw++)
+            {
+                native.DrawOneFrame(firstFrame);
+                yield return new WaitForEndOfFrame();
+            }
+            int firstDifference = MaximumDifference(ReadPixelsImmediately(native.OutputTexture), managedFirst);
+            native.DrawOneFrame(secondFrame);
+            int secondDifference = MaximumDifference(ReadPixelsImmediately(native.OutputTexture), managedSecond);
+            Record("webglRepeatedUploadFailureUsesManagedUpload", distinctFrames &&
+                native.TextureUploadBackend == LottieTextureUploadBackend.WebGLManagedTextureUpload &&
+                firstDifference <= tolerance && secondDifference <= tolerance,
+                string.Format(CultureInfo.InvariantCulture, "backend={0}, difference={1}/{2}",
+                    native.TextureUploadBackend, firstDifference, secondDifference));
+        }
+
+        // The button uploads only its first frame until it is pressed.
+        button.OnPointerClick(new PointerEventData(EventSystem.current)
+        {
+            button = PointerEventData.InputButton.Left
+        });
+        float deadline = Time.realtimeSinceStartup + AnimationTimeoutSeconds;
+        while ((button.Animation.TextureUploadBackend != LottieTextureUploadBackend.WebGLManagedTextureUpload ||
+                image.Animation.TextureUploadBackend != LottieTextureUploadBackend.WebGLManagedTextureUpload) &&
+               Time.realtimeSinceStartup < deadline)
+        {
+            yield return new WaitForEndOfFrame();
+        }
+        _result.animatedButtonUploadBackend = button.Animation.TextureUploadBackend.ToString();
+        _result.animatedImageUploadBackend = image.Animation.TextureUploadBackend.ToString();
+        Color32[] imageBefore = ReadPixelsImmediately(image.Animation.OutputTexture);
+        int imageDifference = 0;
+        deadline = Time.realtimeSinceStartup + AnimationTimeoutSeconds;
+        while (imageDifference <= 32 && Time.realtimeSinceStartup < deadline)
+        {
+            yield return new WaitForEndOfFrame();
+            imageDifference = MaximumDifference(ReadPixelsImmediately(image.Animation.OutputTexture), imageBefore);
+        }
+        Record("webglSceneAnimatesWithManagedUpload", imageDifference > 32 &&
+            button.Animation.TextureUploadBackend == LottieTextureUploadBackend.WebGLManagedTextureUpload &&
+            image.Animation.TextureUploadBackend == LottieTextureUploadBackend.WebGLManagedTextureUpload,
+            "button=" + _result.animatedButtonUploadBackend + ", image=" + _result.animatedImageUploadBackend +
+            ", imageDifference=" + imageDifference.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static bool HasPageParameter(string parameter)
+    {
+        Uri page;
+        return Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out page) &&
+            Array.IndexOf(page.Query.TrimStart('?').Split('&'), parameter) >= 0;
     }
 
     private static Color32[] ReadPixelsImmediately(Texture source)

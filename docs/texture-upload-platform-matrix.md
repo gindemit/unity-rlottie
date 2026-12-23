@@ -438,10 +438,12 @@ requested and Unity reports the renderer as `OpenGLES2` or `OpenGLES3`, which is
 how WebGL 1 and WebGL 2 identify themselves; WebGPU and any future renderer
 intentionally retain the managed path. If handle registration fails, if the
 native side reports the upload as unavailable, or if an upload request is
-rejected, managed code is meant to retry registration once and otherwise return
-to `Texture2D.Apply()` instead of exposing a stale texture. Recovery from failing
-uploads does not currently work; see "Known gaps" below. The runtime emits one
-of these diagnostic messages:
+rejected, managed code loads the current CPU frame and calls
+`Texture2D.Apply()`. It retries registration once, and allows another retry only
+after a native upload has succeeded; otherwise the instance stays on managed
+upload. While an upload is outstanding, the upload pump also polls it, so a
+frame whose upload fails is recovered without another draw. The runtime emits
+one of these diagnostic messages:
 
 - `[LottiePlugin] Unity-owned WebGL native upload enabled`
 - `[LottiePlugin] WebGL native texture upload unavailable (<reason>); using Texture2D.Apply fallback`
@@ -478,17 +480,24 @@ Its Chrome job requires the matching reported color space, `NativeWebGL`,
   Blit made directly after `DrawOneFrame`, before that point, still sees the
   previous frame by design.
 
-Before this change, CI covered Gamma only. The Linear leg and the two WebGL-only
-checks have not completed a CI run as of this date.
+A second browser run per color space makes every native upload fail by forcing
+`gl.isTexture()` to return false. It requires a frame drawn only once to appear,
+repeated failures to end in `WebGLManagedTextureUpload` with correct pixels, and
+the scene animations to keep playing.
+
+Release 0.9.1 fails under that fault: it showed uninitialized gray pixels for
+the whole run and kept reporting `NativeWebGL`. The recovery is now fixed in
+source and covered by host contracts, but not yet by a player. The Linear leg,
+the two WebGL-only checks and the upload-failure run have not completed a CI run
+as of this date.
 
 Known gaps:
 
-- **Automatic recovery is broken.** With Chrome forced to report
-  `gl.isTexture() == false`, the 0.9.1 player displayed uninitialized gray
-  pixels for the whole smoke run and kept reporting `NativeWebGL`. The recovery calls
-  `Texture.Apply()` without first loading the separately owned CPU frame, and
-  each successful re-registration re-arms the single retry, so the managed
-  fallback is never reached when uploads keep failing.
+- **OpenGL and Vulkan recovery has host-contract coverage only.** After a failed
+  native upload, an instance registers its texture once more and renders the lost
+  frame again; if uploads still fail it uses managed upload. No device or CI run
+  injects such a failure. A frame drawn only once is not recovered until the next
+  draw on these backends.
 - **The conversion shader is stripped unless a project includes it.** Nothing in
   the package references `Hidden/LottiePlugin/BGRAtoRGBA`, and it is absent from the 0.9.1
   smoke player. Managed uploads there use native conversion, although shader

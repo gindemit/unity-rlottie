@@ -127,7 +127,7 @@ def inspect_export(document, misplaced_shapes=None):
         shapes.add(kind)
         if kind not in SHAPE_TYPES:
             flag(path + ".ty", f"Shape type {kind!r} is unsupported by the pinned renderer")
-        # The pinned parser starts shape dispatch at ty, after skipping earlier keys.
+        # Binaries built before the order-independent shape parser skip the keys ahead of ty.
         keys = list(shape)
         ignored = [key for key in keys[:keys.index("ty")] if key not in ("mn", "ix", "ind", "meta")
                    and (key != "d" or shape["d"] != 1)]

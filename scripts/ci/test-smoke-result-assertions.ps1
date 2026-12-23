@@ -135,4 +135,12 @@ Assert-Throws { Assert-LottieSmokeResult -Result $current -Platform Android -Min
 $current.checks = @($current.checks | Where-Object name -ne animatedButtonFirstFrameVisible)
 Assert-Throws { Assert-LottieSmokeResult -Result $current -Platform Android -MinimumSchemaVersion 4 } "missing required check 'animatedButtonFirstFrameVisible'"
 
+$focused = New-SmokeResult
+$focused.schemaVersion = 5
+Assert-Throws { Assert-LottieSmokeResult -Result $focused -Platform WebGL -RequiredCheckNames render } `
+    "missing required check 'externalImageMatchesEmbedded'"
+Assert-LottieSmokeResult -Result $focused -Platform WebGL -OnlyRequiredChecks -RequiredCheckNames render
+Assert-Throws { Assert-LottieSmokeResult -Result $focused -Platform WebGL -OnlyRequiredChecks `
+        -RequiredCheckNames absent } "missing required check 'absent'"
+
 Write-Output 'Smoke-result assertion tests passed.'

@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 
-EXPECTED_TESTS = 33
+EXPECTED_TESTS = {"webgl": 39, "native": 10}
 RUNTIME_RELATIVE = Path("unity/RLottieUnity/Assets/LottiePlugin/Runtime/src")
 GUARD = "#if UNITY_WEBGL && !UNITY_EDITOR && DEVELOPMENT_BUILD"
 MAX_LOG_BYTES = 2 * 1024 * 1024
@@ -192,11 +192,21 @@ def main(argv: list[str] | None = None) -> int:
         source = inputs["runtime"].read_text(encoding="utf-8-sig")
         enum_source = inputs["enum"].read_text(encoding="utf-8-sig")
         region, start, end = guarded_region(source)
-        request, request_start, request_end = source_block(source, "        private void RequestTextureUpload()")
+        request, request_start, request_end = source_block(source, "        private bool RequestTextureUpload()")
+        shared = "\n".join(source_block(text, "        " + signature)[0] for text, signature in (
+            (source, "private void UploadCpuPixels(Texture2D texture)"),
+            (source, "private ulong ReadUploadSnapshot()"),
+            (source, "private void ClearRetryAfterSuccessfulUpload(ref bool retryAttempted)"),
+            (enum_source, "private void ReportFrameUpload(int frame, bool queued)"),
+            (enum_source, "internal void PollFrameUpload()"),
+        ))
+        webgl, _, _ = source_block(source, "        private void RecoverFailedWebGLUpload()")
+        native, _, _ = source_block(source, "        private bool TryResubmitAfterRegistration(ref bool retryAttempted)")
         backend, _, _ = source_block(enum_source, "    public enum LottieTextureUploadBackend")
         generated = ("// HOST ONLY: exact source slices; Unity/native APIs are stubs in Program.cs.\n"
                      "using System;\nusing UnityEngine;\nnamespace LottiePlugin {\n" + backend +
-                     "\npublic sealed partial class LottieAnimation {\n" + region + "\n" + request + "\n}\n}\n")
+                     "\npublic sealed partial class LottieAnimation {\n" + region + "\n" + shared +
+                     "\n#if UNITY_WEBGL\n" + webgl + "\n#else\n" + native + "\n#endif\n" + request + "\n}\n}\n")
         (output / "SourceSlice.generated.cs").write_text(generated, encoding="utf-8", newline="\n")
         shutil.copyfile(inputs["tests"], output / "Program.cs")
         shutil.copyfile(inputs["project"], output / "HostContract.csproj")
@@ -212,22 +222,28 @@ def main(argv: list[str] | None = None) -> int:
         project = str(output / "HostContract.csproj")
         execute("restore", [dotnet, "restore", project, "--configfile", str(output / "NuGet.Config"),
                             "--disable-parallel"], 60)
-        execute("build", [dotnet, "build", project, "-c", "Release", "--no-restore", "--nologo",
-                          "--disable-build-servers", "-p:UseSharedCompilation=false"], 60)
-        executable = output / "bin/Release/net8.0/HostContract.dll"
-        run = execute("run", [dotnet, str(executable)], 30)
-        summaries = [line[7:] for line in run.splitlines() if line.startswith("RESULT ")]
-        if len(summaries) != 1:
-            raise RuntimeError("Expected exactly one host contract RESULT record.")
-        summary = json.loads(summaries[0])
-        names = summary.get("tests", [])
-        if (summary.get("passed") != EXPECTED_TESTS or summary.get("failed") != 0 or
-                len(names) != EXPECTED_TESTS or len(set(names)) != EXPECTED_TESTS):
-            raise RuntimeError("The complete 33-test host inventory did not pass.")
-        if not str(summary.get("runtime", "")).startswith("8."):
-            raise RuntimeError("Expected execution on a locally installed .NET 8 runtime.")
-        receipt["hostResult"] = summary
-        receipt["executableSha256"] = sha256(executable)
+        receipt["hostResult"] = {}
+        receipt["executableSha256"] = {}
+        for variant, expected in EXPECTED_TESTS.items():
+            defines = "UNITY_WEBGL%3BDEVELOPMENT_BUILD" if variant == "webgl" else "DEVELOPMENT_BUILD"
+            binaries = output / "bin" / variant
+            execute("build-" + variant, [dotnet, "build", project, "-c", "Release", "--no-restore", "--nologo",
+                                         "--disable-build-servers", "-p:UseSharedCompilation=false",
+                                         "-p:DefineConstants=" + defines, "-o", str(binaries)], 60)
+            executable = binaries / "HostContract.dll"
+            run = execute("run-" + variant, [dotnet, str(executable)], 30)
+            summaries = [line[7:] for line in run.splitlines() if line.startswith("RESULT ")]
+            if len(summaries) != 1:
+                raise RuntimeError("Expected exactly one host contract RESULT record.")
+            summary = json.loads(summaries[0])
+            names = summary.get("tests", [])
+            if (summary.get("passed") != expected or summary.get("failed") != 0 or
+                    len(names) != expected or len(set(names)) != expected):
+                raise RuntimeError(f"The complete {expected}-test {variant} host inventory did not pass.")
+            if not str(summary.get("runtime", "")).startswith("8."):
+                raise RuntimeError("Expected execution on a locally installed .NET 8 runtime.")
+            receipt["hostResult"][variant] = summary
+            receipt["executableSha256"][variant] = sha256(executable)
         passed = True
     except (OSError, ValueError, RuntimeError) as error:
         receipt["error"] = str(error)
@@ -242,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     if receipt["status"] != "passed":
         print(receipt.get("error", "Canonical inputs changed during the host proof."), file=sys.stderr)
         return 1
-    print("33 host contracts passed; Unity/native/browser acceptance remains separate.")
+    print(f"{sum(EXPECTED_TESTS.values())} host contracts passed; Unity/native/browser acceptance remains separate.")
     return 0
 
 

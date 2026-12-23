@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <string>
+#include <vector>
 
 namespace
 {
@@ -211,6 +213,79 @@ namespace
                "batched palette animation disposed");
     }
 
+    // One shape object, with "ty" as its first field or as its last one.
+    std::string Shape(bool typeFirst, const char* type, const std::string& fields)
+    {
+        const std::string typeField = std::string("\"ty\":\"") + type + "\"";
+        return typeFirst ? "{" + typeField + "," + fields + "}"
+                         : "{" + fields + "," + typeField + "}";
+    }
+
+    std::string ShapeOrderJson(bool typeFirst)
+    {
+        const std::string transform = Shape(typeFirst, "tr",
+            "\"p\":{\"k\":[2,1]},\"a\":{\"k\":[0,0]},\"s\":{\"k\":[100,100]},"
+            "\"r\":{\"k\":10},\"o\":{\"k\":80}");
+        const std::string filled = Shape(typeFirst, "gr",
+            "\"nm\":\"palette\",\"it\":[" +
+            Shape(typeFirst, "rc", "\"nm\":\"q\\\"\\u0041,\\\"ty\\\":\","
+                "\"p\":{\"k\":[10,10]},\"s\":{\"k\":[14,12]},\"r\":{\"k\":0}") + "," +
+            Shape(typeFirst, "rd", "\"r\":{\"k\":3}") + "," +
+            Shape(typeFirst, "fl", "\"nm\":\"base\",\"c\":{\"k\":[1,0,0,1]},"
+                "\"o\":{\"k\":100},\"r\":1") + "," + transform + "]");
+        const std::string stroked = Shape(typeFirst, "gr", "\"it\":[" +
+            Shape(typeFirst, "el", "\"d\":3,\"p\":{\"k\":[20,20]},\"s\":{\"k\":[16,16]}") + "," +
+            Shape(typeFirst, "tm", "\"s\":{\"k\":[{\"i\":{\"x\":[1],\"y\":[1]},"
+                "\"o\":{\"x\":[0],\"y\":[0]},\"t\":0,\"s\":[0],\"e\":[50]},{\"t\":4}]},"
+                "\"e\":{\"k\":70},\"o\":{\"k\":30},\"m\":1") + "," +
+            Shape(typeFirst, "gs", "\"o\":{\"k\":100},\"w\":{\"k\":4},"
+                "\"g\":{\"p\":2,\"k\":{\"k\":[0,1,0,0,1,0,0,1]}},\"s\":{\"k\":[12,20]},"
+                "\"e\":{\"k\":[28,20]},\"t\":1,\"lc\":1,\"lj\":1") + "," + transform + "]");
+        return "{\"v\":\"5.7.4\",\"fr\":30,\"ip\":0,\"op\":4,\"w\":32,\"h\":32,\"layers\":["
+               "{\"ty\":4,\"ip\":0,\"op\":4,\"st\":0,\"ks\":{},\"shapes\":[" +
+               Shape(typeFirst, "gr", "\"it\":[" + filled + "," + stroked + "," + transform + "]") +
+               "]}]}";
+    }
+
+    void TestShapeFieldOrder()
+    {
+        constexpr uint32_t size = 32;
+        std::vector<uint32_t> frames[2];
+        for (int typeFirst = 0; typeFirst < 2; ++typeFirst)
+        {
+            lottie_animation_wrapper* animation = nullptr;
+            Expect(lottie_load_from_data(ShapeOrderJson(typeFirst != 0).c_str(), nullptr, &animation) == 0 &&
+                       animation != nullptr,
+                   "shape order animation loads");
+            if (animation == nullptr)
+            {
+                return;
+            }
+
+            // Frames 0-3 as authored, then the first one with a named override.
+            frames[typeFirst].resize(size * size * 5);
+            for (uint32_t frame = 0; frame < 5; ++frame)
+            {
+                if (frame == 4)
+                {
+                    Expect(lottie_set_fill_color(animation, "**.palette.base", 0, 1, 0) == 0,
+                           "fill override applies regardless of the shape field order");
+                }
+                lottie_render_data surface{
+                    frames[typeFirst].data() + frame * size * size, size, size, size * 4};
+                Expect(lottie_render_immediately(animation, &surface, frame % 4, false, false) == 0,
+                       "shape order frame renders");
+            }
+            lottie_dispose_wrapper(&animation);
+        }
+
+        const uint32_t center = 13 * size + 11;
+        Expect(frames[1][center] != 0 && frames[1][center] != frames[1][4 * size * size + center],
+               "type-first shapes are visible and overridable");
+        Expect(frames[0] == frames[1],
+               "shapes with a trailing type render the same pixels as type-first shapes");
+    }
+
     void TestCompiledBackendCapabilities()
     {
 #if defined(LOTTIE_EXPECT_NATIVE_VULKAN_BACKEND)
@@ -317,6 +392,7 @@ int main()
     TestPaddedChannelConversion();
     TestNullAbiArguments();
     TestSemanticColorKeypathsAndBatching();
+    TestShapeFieldOrder();
     TestCompiledBackendCapabilities();
     TestRenderDataLifecycle();
     TestInvalidRenderLayouts();

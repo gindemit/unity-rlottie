@@ -738,6 +738,53 @@ namespace LottiePlugin
 #endif
         }
 
+        private ulong ReadUploadSnapshot()
+        {
+            NativeBridge.LottieGetFrameUploadStatus(_animationWrapperIntPtr, out ulong snapshot);
+            return snapshot;
+        }
+
+        // Registration only makes a retry possible. The snapshot changes with
+        // every successful upload, so it shows whether the retry worked.
+        private void ClearRetryAfterSuccessfulUpload(ref bool retryAttempted)
+        {
+            if (retryAttempted && ReadUploadSnapshot() != _uploadSnapshotAtRetry)
+                retryAttempted = false;
+        }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        /// <summary>
+        /// Shows the retained CPU frame when its upload failed after submission.
+        /// Without this, an animation drawn only once would never show it.
+        /// </summary>
+        private void RecoverFailedWebGLUpload()
+        {
+            if (_disposed || !_usesUnityOwnedWebGLTexture ||
+                NativeBridge.LottieIsWebGLUploadAvailable(_animationWrapperIntPtr) != 0)
+                return;
+            // Collecting a prepared frame requests its own upload and recovers there.
+            if (_asyncDrawWasCalled)
+                return;
+            try { ReportFrameUpload(CurrentFrame, RequestTextureUpload()); }
+            catch (Exception exception) { Debug.LogException(exception); }
+        }
+#else
+        /// <summary>
+        /// Registration discards the mailbox holding the current frame, so render
+        /// it again. The texture keeps its previous pixels until that upload lands.
+        /// </summary>
+        private bool TryResubmitAfterRegistration(ref bool retryAttempted)
+        {
+            if (retryAttempted)
+                return false;
+            retryAttempted = true;
+            _uploadSnapshotAtRetry = ReadUploadSnapshot();
+            return TryRegisterUnityOwnedTexture((uint)Texture.width, (uint)Texture.height) &&
+                NativeBridge.LottieRenderImmediately(
+                    _animationWrapperIntPtr, _lottieRenderDataIntPtr, CurrentFrame, true, false) == 0;
+        }
+#endif
+
         private bool RequestTextureUpload()
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -745,6 +792,7 @@ namespace LottiePlugin
 #if DEVELOPMENT_BUILD && LOTTIE_WEBGL_NATIVE_STATE_TRACE
             bool traceSelected = LottieWebGLNativeStateTrace.EnsureInitialized();
 #endif
+            ClearRetryAfterSuccessfulUpload(ref _webGLReregisterAttempted);
             int uploadAvailable = NativeBridge.LottieIsWebGLUploadAvailable(_animationWrapperIntPtr);
 #if DEVELOPMENT_BUILD
             if (sWebGLUploadDiagnostics != null) sWebGLUploadDiagnostics.uploadChecks++;
@@ -759,12 +807,14 @@ namespace LottiePlugin
                 if (!_webGLReregisterAttempted)
                 {
                     _webGLReregisterAttempted = true;
+                    _uploadSnapshotAtRetry = ReadUploadSnapshot();
 #if DEVELOPMENT_BUILD
                     ObserveWebGLUploadDiagnostic(diagnostic, WebGLUploadDiagnosticAction.Apply);
 #endif
                     // Make this frame visible and let Unity recreate the GPU
                     // object, if needed, before caching its native texture name.
-                    Texture.Apply(false, false);
+                    // rlottie renders into a separate buffer, already in RGBA order.
+                    UploadCpuPixels(Texture);
 #if DEVELOPMENT_BUILD && LOTTIE_WEBGL_NATIVE_STATE_TRACE
                     if (traceSelected) _webGLTraceIdentity.origin = 3;
 #endif
@@ -788,11 +838,10 @@ namespace LottiePlugin
                 ObserveWebGLUploadDiagnostic(diagnostic, WebGLUploadDiagnosticAction.Fallback);
                 ObserveWebGLUploadDiagnostic(diagnostic, WebGLUploadDiagnosticAction.Apply);
 #endif
-                Texture.Apply(false, false);
+                UploadCpuPixels(Texture);
                 return false;
             }
 
-            _webGLReregisterAttempted = false;
             if (
 #if DEVELOPMENT_BUILD && LOTTIE_WEBGL_NATIVE_STATE_TRACE
                 (traceSelected ? LottieWebGLNativeStateTrace.Request(ref _webGLTraceIdentity,
@@ -815,7 +864,7 @@ namespace LottiePlugin
                 ObserveWebGLUploadDiagnostic(diagnostic, WebGLUploadDiagnosticAction.Fallback);
                 ObserveWebGLUploadDiagnostic(diagnostic, WebGLUploadDiagnosticAction.Apply);
 #endif
-                Texture.Apply(false, false);
+                UploadCpuPixels(Texture);
                 return false;
             }
             return true;
@@ -827,26 +876,14 @@ namespace LottiePlugin
 
             if (_usesUnityOwnedOpenGLTexture)
             {
-                int uploadAvailable = NativeBridge.LottieIsOpenGLUploadAvailable(_animationWrapperIntPtr);
-
-                if (uploadAvailable == 0)
+                ClearRetryAfterSuccessfulUpload(ref _openGLReregisterAttempted);
+                if (NativeBridge.LottieIsOpenGLUploadAvailable(_animationWrapperIntPtr) == 0 &&
+                    !TryResubmitAfterRegistration(ref _openGLReregisterAttempted))
                 {
-                    if (!_openGLReregisterAttempted)
-                    {
-                        _openGLReregisterAttempted = true;
-                        if (TryRegisterUnityOwnedTexture((uint)Texture.width, (uint)Texture.height))
-                        {
-                            // Keep this frame visible while native upload recovers.
-                            Texture.Apply();
-                            return false;
-                        }
-                    }
-
                     RecoverFromNativeUploadFailure("OpenGL native upload failure");
                     return false;
                 }
 
-                _openGLReregisterAttempted = false;
                 NativeBridge.LottieUpdateTexture(_animationWrapperIntPtr);
                 // The render-thread plug-in updates this Unity-owned texture on
                 // the GPU. Linux needs its texture update count advanced; doing
@@ -860,32 +897,15 @@ namespace LottiePlugin
 
             if (_usesUnityOwnedNativeTexture)
             {
-                if (NativeBridge.LottieIsVulkanUploadAvailable(_animationWrapperIntPtr) == 0)
+                ClearRetryAfterSuccessfulUpload(ref _vulkanReregisterAttempted);
+                if (NativeBridge.LottieIsVulkanUploadAvailable(_animationWrapperIntPtr) == 0 &&
+                    !TryResubmitAfterRegistration(ref _vulkanReregisterAttempted))
                 {
-                    if (!_vulkanReregisterAttempted)
-                    {
-                        _vulkanReregisterAttempted = true;
-                        _nativeTexturePtr = Texture.GetNativeTexturePtr();
-                        if (_nativeTexturePtr != IntPtr.Zero &&
-                            NativeBridge.LottieRegisterUnityVulkanTexture(
-                                _animationWrapperIntPtr,
-                                _nativeTexturePtr,
-                                Texture.width,
-                                Texture.height) != 0)
-                        {
-                            // Keep this recovery frame visible while Unity and the
-                            // render thread resume native uploads after device restart.
-                            Texture.Apply();
-                            return false;
-                        }
-                    }
-
                     RecoverFromNativeUploadFailure("Vulkan native upload failure");
                     LogVulkanApplyFallback();
                     return false;
                 }
 
-                _vulkanReregisterAttempted = false;
                 NativeBridge.LottieUpdateTexture(_animationWrapperIntPtr);
                 return true;
             }

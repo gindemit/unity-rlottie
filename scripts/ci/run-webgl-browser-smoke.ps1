@@ -13,7 +13,9 @@ param(
     [int] $Port = 8900,
     [int] $VirtualTimeBudgetMilliseconds = 30000,
     [switch] $InteractiveEditor,
-    [switch] $SkipBuild
+    [switch] $SkipBuild,
+    # Makes every native upload fail and requires recovery through managed upload.
+    [switch] $FailNativeUploads
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,9 +37,10 @@ foreach ($requiredPath in $requiredPaths) {
 $resolvedOutput = [IO.Path]::GetFullPath($OutputDirectory)
 $playerDirectory = Join-Path $resolvedOutput 'player'
 $buildLog = Join-Path $resolvedOutput 'unity-build.log'
-$browserLog = Join-Path $resolvedOutput 'browser.log'
-$browserStdout = Join-Path $resolvedOutput 'browser.stdout.log'
-$profileDirectory = Join-Path $resolvedOutput 'browser-profile'
+$suffix = if ($FailNativeUploads) { '-upload-failure' } else { '' }
+$browserLog = Join-Path $resolvedOutput "browser$suffix.log"
+$browserStdout = Join-Path $resolvedOutput "browser$suffix.stdout.log"
+$profileDirectory = Join-Path $resolvedOutput "browser-profile$suffix"
 New-Item -ItemType Directory -Force -Path $resolvedOutput | Out-Null
 
 if (-not $SkipBuild) {
@@ -80,6 +83,9 @@ $serverProcess = Start-Process -FilePath 'node' `
 
 try {
     $url = "http://127.0.0.1:$Port/?lottieSmoke=true"
+    if ($FailNativeUploads) {
+        $url += '&lottieFailNativeUploads=true'
+    }
     $browserArguments = @(
         '--headless=new',
         '--enable-logging=stderr',
@@ -129,6 +135,9 @@ $requiredMarkers = @(
     $expectedContext,
     'RLottieSmokeResultBase64:'
 )
+if ($FailNativeUploads) {
+    $requiredMarkers += 'LottieSmokeFault: native WebGL uploads fail'
+}
 foreach ($marker in $requiredMarkers) {
     if (-not $browserOutput.Contains($marker)) {
         throw "Missing WebGL smoke marker '$marker'. See $browserLog"
@@ -144,10 +153,20 @@ if (-not $payload.Success) {
     throw "Browser did not report completed WebGL assertions. See $browserLog"
 }
 $json = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload.Groups[1].Value))
-$resultPath = Join-Path $resolvedOutput 'smoke-result.json'
+$resultPath = Join-Path $resolvedOutput "smoke-result$suffix.json"
 [IO.File]::WriteAllText($resultPath, $json)
 $result = $json | ConvertFrom-Json
 $expectedApi = if ($WebGLVersion -eq '1') { 'OpenGLES2' } else { 'OpenGLES3' }
+if ($FailNativeUploads) {
+    Assert-LottieSmokeResult -Result $result -Platform WebGL `
+        -ExpectedGraphicsApi $expectedApi -ExpectedUploadBackend WebGLManagedTextureUpload `
+        -ExpectedColorSpace $ColorSpace -OnlyRequiredChecks -RequiredCheckNames @(
+            'webglFailedUploadShowsSingleDraw', 'webglRepeatedUploadFailureUsesManagedUpload',
+            'webglSceneAnimatesWithManagedUpload'
+        )
+    Write-Output "WebGL $WebGLVersion upload-failure smoke passed: $browserLog"
+    return
+}
 Assert-LottieSmokeResult -Result $result -Platform WebGL `
     -ExpectedGraphicsApi $expectedApi -ExpectedUploadBackend NativeWebGL `
     -ExpectedColorSpace $ColorSpace -MinimumSchemaVersion 5 -RequiredCheckNames @(

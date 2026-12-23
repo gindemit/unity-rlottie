@@ -1,7 +1,9 @@
 # Managed WebGL upload diagnostic host contracts
 
-These 33 executable contracts use the **actual canonical C# diagnostic region,
-RequestTextureUpload method and backend enum**. They do not launch Unity or a browser.
+These 49 executable contracts use the **actual canonical C# diagnostic region,
+RequestTextureUpload method, its recovery helpers, upload polling and backend enum**.
+39 compile the WebGL branch and 10 the Unity-owned OpenGL and Vulkan branch. They do
+not launch Unity or a browser.
 
 Run from any working directory using an existing local SDK and .NET 8 reference/runtime packs:
 
@@ -36,7 +38,8 @@ outside RequestTextureUpload is not exercised.
 
 Cases cover URL/origin opt-in, duplicate/conflicting/encoded parameters, 0/1/8/>8 episodes,
 dropped/instance/counter meanings, silent recovery, throwing Apply placement, fallback,
-request rejection, disabled-gate effects and read-only export.
+request rejection, disabled-gate effects, read-only export, pixels shown by each recovery
+Apply, bounded retries, and recovery of an upload that fails after submission.
 
 These results are host C# contract evidence. Owning package compilation, actual Unity
 serialization/startup, native callback/error attribution, real WebGL recovery, graphics and
