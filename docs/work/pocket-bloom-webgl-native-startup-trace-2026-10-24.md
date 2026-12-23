@@ -1,72 +1,56 @@
 # Pocket Bloom WebGL native startup observation
 
-## Reviewed consumer diagnostic adoption — resumed 2026-10-24
+## Result — cause found 2026-12-23, no plugin change needed
 
-After the actual isolated native payload and strict manifest validation pass,
-ROOT may pin consumer `Packages/manifest.json` to immutable `ca46187a19dd60a4a7593a27c3473810ec8edd15`
-and let Unity generate `Packages/packages-lock.json`. Only
-`Assets/Editor/GardenPreviewBuilder.cs` and
-`Assets/Scripts/Garden/GardenWebAllocationProbe.cs` are additional writable files.
-Preserve all six unrelated owner deltas and ordinary archive/package identities.
+The startup message `OPENGL NATIVE PLUG-IN ERROR: GL_INVALID_OPERATION` is caused
+by Unity's own profiler code, not by this plugin. The existing Development player
+with GUID `ca65ac1d4b5849ae9f4f51b367262866` (Unity 6000.5.3f1, profiler
+autoconnect on) reproduced it in headless Chrome. A page-level wrapper checked
+`getError` after each GL call and handed any error back to Unity unchanged.
 
-The builder selects the public transactional diagnostic wrapper only for an exact,
-unique pair of manifest/hash options on a Development CrazyGames Player WebGL
-build. Reject malformed/duplicate selections before scene/projection mutation;
-add the trace define only to that build's extra scripting defines. Skip the
-ordinary output-directory creation in the selected branch so wrapper preflight
-comes first. Absent selection keeps ordinary BuildPipeline behavior unchanged.
-This distinguishes CLI syntax validation before existing game-build projection
-from complete manifest validation before any native staging cleanup/mutation.
-The existing game scene/settings projection runs under ROOT's external exact-byte
-backup/restore harness; a wrapper rejection must still restore those inputs.
-ROOT also validates the actual payload read-only before adoption. Do not claim
-that no game projection occurred merely because native staging was rejected.
-For this selected diagnostic only, require the existing Player scene and skip
-`CampaignPackageTestResourceProjection`: manifest source verification must still
-see the six renderer test JSON resources and metadata. These unused root resource
-keys do not collide with namespaced game loads; keep test assemblies excluded.
-Inventory the retained resources. Normal builds retain their existing projection.
-This larger diagnostic payload is not a release, size or loading/performance
-qualification artifact. The outer harness restores exact importer metadata and
-ProjectSettings bytes rather than relying only on logical importer restoration.
-The explicit existing probe Snapshot may log the public native-state JSON only
-inside the full WebGL/non-Editor/Development/trace compile guard and after its
-existing overlap/readiness/bounds checks. No automatic export or graphics fix.
+- Only failing call: `clientWaitSync(sync, SYNC_FLUSH_COMMANDS_BIT, -1)`. Chrome
+  reports `timeout > MAX_CLIENT_WAIT_TIMEOUT_WEBGL`.
+- Caller: `Profiler::StartNewFrame` > `Profiler::SetEnabled` >
+  `DestroyScreenshotObjects` > `~AsyncGPUReadbackBuffer` >
+  `BufferManagerGLES::WaitForFrame`. It follows Unity's "Stopping profiler"
+  warning: the profiler buffer filled up, so Unity disabled the profiler.
+- Why the plugin is named: the next `getError` is in
+  `GfxDeviceGLES::BeforePluginRender`, reached from `GL.IssuePluginEvent`. Unity
+  checks for leftover errors before it runs the plugin callback, and labels them
+  as plug-in errors. Draining errors in the callback therefore cannot help.
 
-Require independent source review, actual imported Editor compilation, active
-Release probe equivalence, exact native/package binding and actual Development
-build/staging rollback receipts. The current normal `0734ec2` ZIP stays immutable;
-diagnostic builds and source pushes do not qualify it or activate public gates.
+| Player | Change | Failing GL calls | Plugin uploads observed |
+| --- | --- | --- | --- |
+| `ca65ac1d...` | none | 1 (the call above) | 93 |
+| `ca65ac1d...` | page changes that one timeout from -1 to 0 | 0 | 115 |
+| `8d36109d...` (trace v4 build) | profiler autoconnect off | 0 | 111 |
 
-## Owner-requested wrap-up checkpoint
+The two builds differ in more than autoconnect; the timeout run is the exact
+same-player comparison. At all 319 uploads no unpack buffer was bound and
+`UNPACK_ROW_LENGTH` and `SKIP_*` were 0. The sampled target textures were immutable
+RGBA8, matching the RGBA/UNSIGNED_BYTE upload. The restore calls raised no error.
+Unpack state, restoration and texture format are not the cause.
 
-The owner requested task-by-task continuation on 2026-10-24. The implementation
-checkpoint is unfinished source backup, not permission to activate a diagnostic
-package or build. Consumer remains `0734ec2`, renderer pin remains `def31c353`;
-ordinary native archives and package versions are unchanged.
+The Unity 2022.3.62f3 CI smoke player (run 47856596629) logs a similar line with
+`GL_INVALID_ENUM`. That is a different Unity error: during device startup in
+`_main`, Unity queries MSAA support for six SNORM formats with
+`getInternalformatParameter`, and the error stays queued until the first plugin event.
 
-Managed helper/pump host contracts pass 134 assertions and 18 compile-off token
-comparisons; runtime-core host compilation against installed Unity references
-passes. Evidence is external `native-trace-managed-host/result.json`. These use
-native/Unity stubs and do not establish constructor/recovery or IL2CPP execution.
-Root reviewed the guarded managed source and matched all five source hashes.
+Handling: turn profiler autoconnect off for players whose console must be clean,
+and report the `-1` timeout to Unity. Do not add error drains to the plugin for it.
+To attribute a future message of this kind, look for a Chrome `WebGL: INVALID_...`
+warning just before it, which names the failing call.
 
-Native source, ABI exports, bounded callback storage and external-output CMake
-branch are drafted. Four host attempts in external `native-state-trace-host-v1`
-through `v4` all failed before test execution (host headers, then linker launch).
-No native host case passed; latest CMake protections are untested. Root's source
-review preserves the baseline error-drain/upload/check/restore order; it is not
-native compilation or runtime proof. CMake line endings were normalized to LF.
+Not tested: other browsers or GPUs, and Unity versions other than these two.
 
-Editor manifest/wrapper/staging work is a separate unfinished checkpoint, reviewed
-only as source backup. Editor tests and the new manifest's `.meta` are absent;
-source/receipt contents are not fully validated, explicit WebGL2 build validation
-and complete protected-root exclusions remain unfinished. Do not adopt or call
-it until strict parsing, all-before-mutation validation, exact rollback,
-compilation and actual Unity importer/build tests pass. No native Wasm
-build, archive receipt/manifest assembly, consumer adoption, staging, graphics
-trace, allocation comparison or release qualification has occurred in this step.
-Continue the requirements below without treating source backup as completion.
+### Status of the native trace
+
+The trace was built and run in a browser on 2026-10-24. Its 64 records were used up
+(23,200 callbacks), so it was inconclusive. It is not needed for this error. The
+sections below are the original work order, kept for the trace ABI and build
+contract; their "not established" statements about the cause predate this result.
+
+## Original work order
 
 Root-selected local engineering follow-up under the owner's ongoing CrazyGames
 acceptance goal. This order selects a separate diagnostic path, not a rendering
