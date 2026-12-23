@@ -34,7 +34,7 @@ Each combination below was built and run at least twice with identical results.
 Metal is the only graphics API available for macOS standalone in Unity 6000.x;
 `-force-glcore` on a built player is ignored (the run still reports Metal).
 
-## Open defect: HDRP macOS fails `exactColorCalibration`
+## Fixed in 0.9.2: HDRP macOS fails `exactColorCalibration`
 
 Deterministic across three consecutive builds. In Linear color space the readback
 returns the raw encoded value `RGBA(36,36,36,255)` where the check expects the
@@ -53,11 +53,20 @@ backend always created a `BGRA8Unorm` texture and ignored the requested color sp
 so every Linear Metal project should be affected, including Built-in, URP and iOS.
 
 The source now creates `BGRA8Unorm_sRGB` textures for Linear projects on Metal, as the
-Direct3D backends already did. Gamma projects keep `BGRA8Unorm`. This is **not yet
-verified on a device**, and the macOS and iOS libraries in the package must be rebuilt
-before it takes effect. `.github/workflows/macos-metal-smoke.yaml` renders Linear
-Built-in, URP and HDRP players and a Gamma Built-in player with both the fix and
-release 0.9.1, which must still show the defect. It does not cover iOS.
+Direct3D backends already did. Gamma projects keep `BGRA8Unorm`. Release 0.9.2 ships
+the rebuilt macOS and iOS libraries.
+
+`.github/workflows/macos-metal-smoke.yaml` ran Unity 6000.5.3f1 players on GitHub's
+Apple Silicon runners (`Apple Paravirtual device`, macOS 26):
+
+- [Before/after run](https://github.com/gindemit/unity-rlottie/actions/runs/51386098612): Linear Built-in, URP and HDRP players with
+  0.9.1 all read 36 instead of 4. The same players with the fix read the right colors.
+  The run is red because two test checks were wrong; both were corrected afterwards.
+- [0.9.2 run](https://github.com/gindemit/unity-rlottie/actions/runs/51389579343) on `c6c98057`: Linear Built-in, URP and HDRP, and
+  Gamma Built-in, pass 21/21 checks.
+
+Not verified: Linear projects on an iOS device, a physical Mac GPU, Intel Macs, and
+macOS versions older than 26.
 
 ## Not covered
 

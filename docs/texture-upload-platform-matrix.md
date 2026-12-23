@@ -486,10 +486,9 @@ repeated failures to end in `WebGLManagedTextureUpload` with correct pixels, and
 the scene animations to keep playing.
 
 Release 0.9.1 fails under that fault: it showed uninitialized gray pixels for
-the whole run and kept reporting `NativeWebGL`. The recovery is now fixed in
-source and covered by host contracts, but not yet by a player. The Linear leg,
-the two WebGL-only checks and the upload-failure run have not completed a CI run
-as of this date.
+the whole run and kept reporting `NativeWebGL`. Release 0.9.2 passes both browser
+runs in Gamma and in Linear, with no pixel difference between native and managed
+uploads ([CI run](https://github.com/gindemit/unity-rlottie/actions/runs/51389561419) on `c6c98057`).
 
 Known gaps:
 
