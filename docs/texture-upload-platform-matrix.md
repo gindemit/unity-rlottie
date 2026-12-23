@@ -58,10 +58,11 @@ were re-audited from source at the `dev` tip on 2026-09-01, after
 
 The WebGL native-upload path was browser-tested on 2026-09-07. WebGL 2 native
 upload passes with the checked-in Unity 6000.5 archive. WebGL 1 reaches native
-upload and renders with a Unity-2019/Fastcomp monolithic test archive, but the
-checked-in legacy archives are not ABI-compatible with the tested Unity 2019
-and 2021 Emscripten linkers. See
-`benchmark-results/2026-09-07-webgl/README.md` for the exact evidence boundary.
+upload and renders with a Unity-2019/Fastcomp monolithic test archive. The
+legacy archives checked in then were not ABI-compatible with the tested Unity
+2019 and 2021 Emscripten linkers; matching archives have shipped since
+2026-10-10. See `benchmark-results/2026-09-07-webgl/README.md` for that run and
+"WebGL native upload: implementation status" below for current coverage.
 
 In this document, **Apply** specifically means a call to `Texture2D.Apply()`.
 The synchronous and asynchronous draw paths make the same upload choice.
@@ -437,9 +438,10 @@ requested and Unity reports the renderer as `OpenGLES2` or `OpenGLES3`, which is
 how WebGL 1 and WebGL 2 identify themselves; WebGPU and any future renderer
 intentionally retain the managed path. If handle registration fails, if the
 native side reports the upload as unavailable, or if an upload request is
-rejected, managed code retries registration once and otherwise returns to
-`Texture2D.Apply()` instead of exposing a stale texture. The runtime emits one of
-these diagnostic messages:
+rejected, managed code is meant to retry registration once and otherwise return
+to `Texture2D.Apply()` instead of exposing a stale texture. Recovery from failing
+uploads does not currently work; see "Known gaps" below. The runtime emits one
+of these diagnostic messages:
 
 - `[LottiePlugin] Unity-owned WebGL native upload enabled`
 - `[LottiePlugin] WebGL native texture upload unavailable (<reason>); using Texture2D.Apply fallback`
@@ -458,25 +460,44 @@ ABI, so a build pre-process step selects the matching prebuilt native archive
 variant (`WasmExceptions` for Unity 6000.5 or newer, `Legacy` otherwise) and
 restores the checked-in legacy pair after the build or on the next editor tick.
 
-Two aspects are not determined by the code alone:
+### Validation status (2026-12-23)
 
-- The WebGL path does not call `Texture.IncrementUpdateCount()` after a native
-  GPU-side write, unlike the Unity-owned Linux OpenGL path. Whether an immediate
-  `Graphics.Blit` or `ReadPixels` observes a native WebGL upload without it is
-  unverified; the rendered-player smoke already prefers asynchronous GPU
-  readback for `NativeWebGL`, which would mask the same class of false negative
-  seen earlier on Android Vulkan.
-- Color correctness is reasoned from the RGBA texture format plus the native
-  BGRA-to-RGBA conversion, not from a rendered comparison in Gamma and Linear
-  projects.
+The CI matrix builds Unity 2022.3.62f3 WebGL 2 players in Gamma and in Linear.
+Its Chrome job requires the matching reported color space, `NativeWebGL`,
+`exactColorCalibration`, and two WebGL-only checks:
 
-Chrome 152 exercised `NativeWebGL` with real WebGL 1 and WebGL 2 contexts on
-2026-09-07. WebGL 2 passed native initialization and continuous rendering with
-the checked-in Unity 6000.5 archive. WebGL 1 passed the same basic rendered
-smoke only with a Unity-2019/Fastcomp monolithic test archive; the shipped
-legacy archive failed before animation startup. Full rendered comparisons in
-Gamma and Linear, managed-fallback coverage, and a shippable legacy archive
-matrix remain open acceptance work.
+- `exactColorCalibration` blits the output into a linear render target and reads
+  it back. Intermediate grays must stay encoded in Gamma and be decoded in
+  Linear, so a missing sRGB conversion fails.
+- `webglManagedUploadMatchesNative` renders the same frames with
+  `UseManagedTextureUpload` and compares the GPU-visible pixels.
+- `webglImmediateReadbackSeesUpload` draws two different frames into one
+  texture and, at the end of the Unity frame that uploaded each of them, runs a
+  synchronous `Graphics.Blit` and `ReadPixels`. The path does not call
+  `Texture.IncrementUpdateCount()`. The upload is issued in `LateUpdate`, so a
+  Blit made directly after `DrawOneFrame`, before that point, still sees the
+  previous frame by design.
+
+Before this change, CI covered Gamma only. The Linear leg and the two WebGL-only
+checks have not completed a CI run as of this date.
+
+Known gaps:
+
+- **Automatic recovery is broken.** With Chrome forced to report
+  `gl.isTexture() == false`, the 0.9.1 player displayed uninitialized gray
+  pixels for the whole smoke run and kept reporting `NativeWebGL`. The recovery calls
+  `Texture.Apply()` without first loading the separately owned CPU frame, and
+  each successful re-registration re-arms the single retry, so the managed
+  fallback is never reached when uploads keep failing.
+- **The conversion shader is stripped unless a project includes it.** Nothing in
+  the package references `Hidden/LottiePlugin/BGRAtoRGBA`, and it is absent from the 0.9.1
+  smoke player. Managed uploads there use native conversion, although shader
+  conversion is the documented default.
+- **WebGL 1 has no current runtime evidence.** On 2026-09-07 it passed only with
+  a test-only Unity 2019 archive. Matching `Legacy2019` and `Legacy2021`
+  archives have shipped since 2026-10-10. Unity 2021.3 then passed the WebGL 2
+  browser smoke, but the Unity 2019 player build was blocked by an inactive
+  local license. CI exercises only the `Legacy` archive (Unity 2022.3).
 
 ## Follow-up engineering audit
 
@@ -559,9 +580,8 @@ The pool change includes these adjacent fixes:
 - WebGL upload through a render-thread `glTexSubImage2D` path is implemented and
   is no longer a proposal; `Apply()` on WebGL is now a guarded fallback rather
   than the only path. WebGL 2 has passed a Chrome native-render smoke. WebGL 1
-  also renders with a matching monolithic Fastcomp archive, but the checked-in
-  legacy archives must be rebuilt or split by Unity Emscripten ABI before that
-  configuration can ship.
+  also renders with a matching monolithic Fastcomp archive. The legacy archives
+  are now split by Unity Emscripten ABI, but WebGL 1 has not been re-tested.
 - Add native mailbox stress tests covering concurrent publish/upload, newest-
   frame coalescing, queue saturation, disposal during queued work, resize, and
   graphics-device restart. Run them with native sanitizers where possible.

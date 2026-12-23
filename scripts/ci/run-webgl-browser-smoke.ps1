@@ -4,6 +4,9 @@ param(
     [string] $ProjectPath,
     [ValidateSet('1', '2')]
     [string] $WebGLVersion,
+    # Builds with, and requires the player to report, this project color space.
+    [ValidateSet('Gamma', 'Linear')]
+    [string] $ColorSpace,
     [Parameter(Mandatory = $true)]
     [string] $OutputDirectory,
     [string] $Browser = 'C:\Program Files\Google\Chrome\Application\chrome.exe',
@@ -49,6 +52,9 @@ if (-not $SkipBuild) {
         '-ciOutputPath', $playerDirectory,
         '-logFile', $buildLog
     )
+    if ($ColorSpace) {
+        $unityArguments += @('-ciColorSpace', $ColorSpace)
+    }
     if (-not $InteractiveEditor) {
         $unityArguments = @('-batchmode') + $unityArguments
     }
@@ -144,6 +150,8 @@ $result = $json | ConvertFrom-Json
 $expectedApi = if ($WebGLVersion -eq '1') { 'OpenGLES2' } else { 'OpenGLES3' }
 Assert-LottieSmokeResult -Result $result -Platform WebGL `
     -ExpectedGraphicsApi $expectedApi -ExpectedUploadBackend NativeWebGL `
-    -MinimumSchemaVersion 5 -RequiredCheckNames @('exactColorCalibration') -RequireNativeUpload
+    -ExpectedColorSpace $ColorSpace -MinimumSchemaVersion 5 -RequiredCheckNames @(
+        'exactColorCalibration', 'webglManagedUploadMatchesNative', 'webglImmediateReadbackSeesUpload'
+    ) -RequireNativeUpload
 
 Write-Output "WebGL $WebGLVersion browser smoke passed: $browserLog"

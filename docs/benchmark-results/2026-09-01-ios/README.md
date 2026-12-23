@@ -141,7 +141,8 @@ way.
 
 Practical consequence: **re-measure before quoting any absolute iOS figure.** The full
 3x4 matrix has not yet been re-run on either device with the fixed flag, and the A14 has
-not been re-measured at all.
+not been re-measured at all. As of 2026-12-23 this is still open: it requires the physical
+iPhones and a Mac with Xcode, and CI cannot replace it.
 
 ## Method notes
 

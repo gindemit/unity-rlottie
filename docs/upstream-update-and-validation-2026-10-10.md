@@ -129,7 +129,9 @@ every Unity version, browser, GPU, or Android device has been validated.
 
 Unity 2019.4.41f2's Fastcomp native archives rebuilt successfully, but its local
 player build was blocked by the installed editor's inactive license. Unity
-2019 browser runtime and WebGL 1 are therefore still unverified.
+2019 browser runtime and WebGL 1 are therefore still unverified. This remains
+true as of 2026-12-23; see "WebGL native upload: implementation status" in
+`texture-upload-platform-matrix.md` for the current WebGL coverage.
 
 The connected Samsung Galaxy Note10+ was locked and did not initialize its
 renderer during the attempted local smoke run. That attempt is not a rendering

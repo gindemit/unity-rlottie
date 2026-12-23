@@ -414,6 +414,9 @@ public sealed class LottieSmokeController : MonoBehaviour
         yield return ValidateCalibrationColors();
         yield return ValidateSemanticColorOverrides();
         yield return ValidateImageAssets();
+#if UNITY_WEBGL && !UNITY_EDITOR
+        yield return ValidateWebGLUploadPaths();
+#endif
         TextAsset lifecycleAsset = Resources.Load<TextAsset>("device_color_calibration_alpha");
         if (lifecycleAsset == null)
         {
@@ -495,6 +498,7 @@ public sealed class LottieSmokeController : MonoBehaviour
             // texture. The grayscale row exercises intermediate values. Since
             // the readback target is explicitly linear, a Linear project must
             // contain the sRGB-to-linear conversion performed while sampling.
+            string grayscale = string.Empty;
             for (int index = 0; passed && index < centers.Length; index++)
             {
                 byte encoded = (byte)Mathf.RoundToInt(index * 255f / (centers.Length - 1));
@@ -503,6 +507,7 @@ public sealed class LottieSmokeController : MonoBehaviour
                     : encoded;
                 Color32 target = new Color32(expectedChannel, expectedChannel, expectedChannel, 255);
                 Color32 actual = readable.GetPixel(centers[index], 340);
+                grayscale += (index == 0 ? string.Empty : "/") + actual.r.ToString(CultureInfo.InvariantCulture);
                 bool matches = Math.Abs(actual.r - target.r) <= tolerance &&
                     Math.Abs(actual.g - target.g) <= tolerance &&
                     Math.Abs(actual.b - target.b) <= tolerance &&
@@ -515,7 +520,7 @@ public sealed class LottieSmokeController : MonoBehaviour
                         " expectedLinearReadback=" + target + " actual=" + actual;
                 }
             }
-            Record("exactColorCalibration", passed, details);
+            Record("exactColorCalibration", passed, details + ", grayscale=" + grayscale);
         }
         finally
         {
@@ -648,7 +653,11 @@ public sealed class LottieSmokeController : MonoBehaviour
                 yield return CaptureImageFrame(embedded, baseline);
                 yield return CaptureImageFrame(external, result);
                 Color32 center = baseline.Signature.Center;
-                bool rendersGreen = center.r <= 3 && center.g >= 252 && center.b <= 3 && center.a >= 252 &&
+                // The capture target is linear, so a Linear project reads back decoded sRGB.
+                int minimumGreen = QualitySettings.activeColorSpace == ColorSpace.Linear
+                    ? Mathf.RoundToInt(Mathf.GammaToLinearSpace(252 / 255f) * 255f)
+                    : 252;
+                bool rendersGreen = center.r <= 3 && center.g >= minimumGreen && center.b <= 3 && center.a >= 252 &&
                     baseline.Signature.VisiblePixels > 16;
                 bool passed = rendersGreen && baseline.Succeeded && result.Succeeded &&
                     baseline.Signature.Hash == result.Signature.Hash;
@@ -658,6 +667,111 @@ public sealed class LottieSmokeController : MonoBehaviour
             }
         }
     }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+    /// <summary>
+    /// Compares GPU-visible pixels of the native upload with the managed upload
+    /// that an application can request. No native upload failure is injected, so
+    /// this does not cover the automatic recovery path.
+    /// </summary>
+    private IEnumerator ValidateWebGLUploadPaths()
+    {
+        const string managedCheck = "webglManagedUploadMatchesNative";
+        const string immediateCheck = "webglImmediateReadbackSeesUpload";
+        const int firstFrame = 0;
+        const int secondFrame = 30;
+        TextAsset json = Resources.Load<TextAsset>("device_color_calibration_alpha");
+        if (json == null)
+        {
+            Record(managedCheck, false, "Missing device_color_calibration_alpha resource.");
+            yield break;
+        }
+
+        var managedOptions = new LottieAnimationOptions { UseManagedTextureUpload = true };
+        using (LottieAnimation managed = LottieAnimation.LoadFromJsonData(json.text, string.Empty, 101, 83, managedOptions))
+        using (LottieAnimation native = LottieAnimation.LoadFromJsonData(json.text, string.Empty, 101, 83))
+        {
+            managed.DrawOneFrame(firstFrame);
+            Color32[] managedFirst = ReadPixelsImmediately(managed.OutputTexture);
+            managed.DrawOneFrame(secondFrame);
+            Color32[] managedSecond = ReadPixelsImmediately(managed.OutputTexture);
+
+            // The upload pump runs in LateUpdate, so end-of-frame is the earliest
+            // point in the same Unity frame at which the upload can be sampled.
+            // Drawing a second frame into the already sampled texture catches a
+            // stale Blit, since no Texture.IncrementUpdateCount() call is made.
+            // There is deliberately no retry and no asynchronous readback here.
+            native.DrawOneFrame(firstFrame);
+            yield return new WaitForEndOfFrame();
+            Color32[] nativeFirst = ReadPixelsImmediately(native.OutputTexture);
+            native.DrawOneFrame(secondFrame);
+            yield return new WaitForEndOfFrame();
+            Color32[] nativeSecond = ReadPixelsImmediately(native.OutputTexture);
+
+            const int tolerance = 3;
+            // Without distinct frames, a stale or blank texture could pass.
+            int managedFrames = MaximumDifference(managedFirst, managedSecond);
+            int nativeFrames = MaximumDifference(nativeFirst, nativeSecond);
+            int firstDifference = MaximumDifference(nativeFirst, managedFirst);
+            int secondDifference = MaximumDifference(nativeSecond, managedSecond);
+            bool pixelsMatch = managedFrames > 32 && nativeFrames > 32 &&
+                firstDifference <= tolerance && secondDifference <= tolerance;
+            // The shader backend needs a shader that players strip unless the
+            // project includes it; the plugin then converts on the CPU instead.
+            bool managedBackend =
+                managed.TextureUploadBackend == LottieTextureUploadBackend.WebGLShaderConversion ||
+                managed.TextureUploadBackend == LottieTextureUploadBackend.WebGLManagedTextureUpload;
+            string details = string.Format(CultureInfo.InvariantCulture,
+                "colorSpace={0}, native={1}, managed={2}, changeBetweenFrames={3}/{4}, nativeVsManaged={5}/{6}",
+                QualitySettings.activeColorSpace, native.TextureUploadBackend, managed.TextureUploadBackend,
+                nativeFrames, managedFrames, firstDifference, secondDifference);
+            Record(managedCheck, managedBackend && pixelsMatch, details);
+            Record(immediateCheck, pixelsMatch &&
+                native.TextureUploadBackend == LottieTextureUploadBackend.NativeWebGL, details);
+        }
+    }
+
+    private static Color32[] ReadPixelsImmediately(Texture source)
+    {
+        RenderTexture previous = RenderTexture.active;
+        RenderTexture temporary = RenderTexture.GetTemporary(
+            source.width, source.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+        Texture2D readable = null;
+        try
+        {
+            Graphics.Blit(source, temporary);
+            RenderTexture.active = temporary;
+            readable = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false, true);
+            readable.ReadPixels(new Rect(0, 0, source.width, source.height), 0, 0, false);
+            return readable.GetPixels32();
+        }
+        finally
+        {
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(temporary);
+            if (readable != null)
+            {
+                Destroy(readable);
+            }
+        }
+    }
+
+    private static int MaximumDifference(Color32[] first, Color32[] second)
+    {
+        if (first.Length != second.Length)
+        {
+            return byte.MaxValue;
+        }
+        int maximum = 0;
+        for (int i = 0; i < first.Length; i++)
+        {
+            maximum = Math.Max(maximum, Math.Max(
+                Math.Max(Math.Abs(first[i].r - second[i].r), Math.Abs(first[i].g - second[i].g)),
+                Math.Max(Math.Abs(first[i].b - second[i].b), Math.Abs(first[i].a - second[i].a))));
+        }
+        return maximum;
+    }
+#endif
 
     private static IEnumerator CaptureImageFrame(LottieAnimation animation, PixelCapture capture)
     {

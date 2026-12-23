@@ -140,13 +140,26 @@ jobs:
             output: artifacts/android/RLottieSmoke.apk
             artifact_path: artifacts/android/RLottieSmoke.apk
             artifact: rlottie-android-${{ github.run_id }}
-          - name: WebGL 2
+          - name: WebGL 2 Gamma
+            # Keep using the Library cache saved before this leg was split.
+            cache: WebGL 2
             target_platform: WebGL
             ci_target: WebGL
             graphics_api: Auto
+            color_space: Gamma
             output: artifacts/webgl
             artifact_path: artifacts/webgl
-            artifact: rlottie-webgl-${{ github.run_id }}
+            artifact: rlottie-webgl-gamma-${{ github.run_id }}
+          - name: WebGL 2 Linear
+            # Start from the Gamma leg's Library until this leg has its own.
+            cache_seed: WebGL 2
+            target_platform: WebGL
+            ci_target: WebGL
+            graphics_api: Auto
+            color_space: Linear
+            output: artifacts/webgl
+            artifact_path: artifacts/webgl
+            artifact: rlottie-webgl-linear-${{ github.run_id }}
     permissions:
       contents: read
     steps:
@@ -158,8 +171,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: unity/RLottieUnity/Library
-          key: unity-library-${{ matrix.name }}-${{ hashFiles('unity/RLottieUnity/Packages/**', 'unity/RLottieUnity/ProjectSettings/**') }}
-          restore-keys: unity-library-${{ matrix.name }}-
+          key: unity-library-${{ matrix.cache || matrix.name }}-${{ hashFiles('unity/RLottieUnity/Packages/**', 'unity/RLottieUnity/ProjectSettings/**') }}
+          restore-keys: |
+            unity-library-${{ matrix.cache || matrix.name }}-
+            unity-library-${{ matrix.cache_seed || matrix.cache || matrix.name }}-
 
       - name: Build player
         uses: game-ci/unity-builder@v4
@@ -175,6 +190,7 @@ jobs:
             -ciTarget ${{ matrix.ci_target }}
             -ciPipeline Auto
             -ciGraphicsApi ${{ matrix.graphics_api }}
+            -ciColorSpace ${{ matrix.color_space || 'Auto' }}
             -ciOutputPath /github/workspace/${{ matrix.output }}
 
       - name: Upload player
@@ -185,9 +201,17 @@ jobs:
           if-no-files-found: error
 
   webgl_browser_smoke:
-    name: WebGL 2 browser rendering assertions
+    name: WebGL 2 ${{ matrix.color_space }} browser rendering assertions
     needs: build_players
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - color_space: Gamma
+            slug: gamma
+          - color_space: Linear
+            slug: linear
     steps:
       - uses: actions/checkout@v4
 
@@ -197,14 +221,14 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: rlottie-webgl-${{ github.run_id }}
+          name: rlottie-webgl-${{ matrix.slug }}-${{ github.run_id }}
           path: artifacts/webgl/player
 
       - name: Run WebGL browser assertions
         shell: pwsh
         run: >-
           ./scripts/ci/run-webgl-browser-smoke.ps1
-          -SkipBuild -WebGLVersion 2
+          -SkipBuild -WebGLVersion 2 -ColorSpace ${{ matrix.color_space }}
           -OutputDirectory artifacts/webgl
           -VirtualTimeBudgetMilliseconds 120000
 
@@ -212,7 +236,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rlottie-webgl-smoke-${{ github.run_id }}
+          name: rlottie-webgl-smoke-${{ matrix.slug }}-${{ github.run_id }}
           path: |
             artifacts/webgl/browser.log
             artifacts/webgl/smoke-result.json
