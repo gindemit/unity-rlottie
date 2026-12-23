@@ -5,6 +5,7 @@ using LottiePlugin.UI;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Unity.Collections;
 
 namespace LottiePlugin.Tests.Runtime
@@ -13,6 +14,22 @@ namespace LottiePlugin.Tests.Runtime
     {
         private TextAsset _lottieAnimation;
         private AnimatedImage _animatedImage;
+
+#if UNITY_IOS || UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
+        public enum NativeTextureRelease
+        {
+            Dispose,
+            DisposeAfterTextureDestroyed,
+            ManagedFallback
+        }
+
+#if UNITY_IOS && !UNITY_EDITOR
+        [DllImport("__Internal", EntryPoint = "dlsym")]
+#else
+        [DllImport("libSystem.dylib", EntryPoint = "dlsym")]
+#endif
+        private static extern System.IntPtr FindSymbol(System.IntPtr handle, string name);
+#endif
 
         [SetUp]
         public void SetUp()
@@ -417,6 +434,54 @@ namespace LottiePlugin.Tests.Runtime
                 _animatedImage.LottieAnimation.OutputTexture,
                 _animatedImage.RawImage.texture);
         }
+
+#if UNITY_IOS || UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
+        [Test]
+        public void NativeTextureIsReleasedAfterUnityConsumesIt([Values] NativeTextureRelease release)
+        {
+            if (!SystemInfo.graphicsMultiThreaded)
+            {
+                Assert.Ignore("Unity consumes the texture immediately without a render thread.");
+            }
+
+            // usleep matches the plugin event signature, so the event ID is the stall in microseconds.
+            const int stallMilliseconds = 500;
+            var searchAllImages = new System.IntPtr(-2);
+            System.IntPtr stallRenderThread = FindSymbol(searchAllImages, "usleep");
+            Assert.AreNotEqual(System.IntPtr.Zero, stallRenderThread);
+
+            var sinceStall = System.Diagnostics.Stopwatch.StartNew();
+            GL.IssuePluginEvent(stallRenderThread, stallMilliseconds * 1000);
+            LottieAnimation animation = LottieAnimation.LoadFromJsonData(_lottieAnimation.text, string.Empty, 32, 32);
+            try
+            {
+                Assert.AreEqual(LottieTextureUploadBackend.NativeExternalTexture, animation.TextureUploadBackend);
+                Assert.Less(sinceStall.ElapsedMilliseconds, stallMilliseconds, "Creation must finish during the stall.");
+
+                switch (release)
+                {
+                    case NativeTextureRelease.DisposeAfterTextureDestroyed:
+                        Object.DestroyImmediate(animation.OutputTexture);
+                        animation.Dispose();
+                        break;
+                    case NativeTextureRelease.ManagedFallback:
+                        LogAssert.Expect(LogType.Warning, "[LottiePlugin] Native texture upload unavailable (test); using Texture2D.Apply fallback");
+                        animation.RecoverFromNativeUploadFailure("test");
+                        break;
+                    default:
+                        animation.Dispose();
+                        break;
+                }
+
+                Assert.GreaterOrEqual(sinceStall.ElapsedMilliseconds, stallMilliseconds,
+                    "The native texture was released while Unity could still read its pointer.");
+            }
+            finally
+            {
+                animation.Dispose();
+            }
+        }
+#endif
 
 #if !(UNITY_WEBGL && !UNITY_EDITOR)
         [TestCase(false)]

@@ -256,6 +256,21 @@ namespace LottiePlugin
         }
 
 #if !(UNITY_WEBGL && !UNITY_EDITOR)
+        /// <summary>
+        /// Releases the native texture once Unity no longer has its pointer queued.
+        /// </summary>
+        private void ReleaseNativeTexture()
+        {
+            if (TextureUploadBackend == LottieTextureUploadBackend.NativeExternalTexture && _nativeTexturePtr != IntPtr.Zero)
+            {
+                // CreateExternalTexture only queues the pointer for the render thread.
+                // Reading any texture's native pointer waits until that queue is processed.
+                Texture2D.whiteTexture.GetNativeTexturePtr();
+            }
+
+            NativeBridge.LottieDestroyTexture(_animationWrapperIntPtr, _nativeTexturePtr);
+        }
+
         private unsafe void UseManagedTextureUploadFallback(uint width, uint height, string reason)
         {
             // A Unity-owned Android GLES texture is RGBA32, while rlottie's
@@ -268,7 +283,7 @@ namespace LottiePlugin
             {
                 ConfigureRuntimeTexture(replacement);
                 AllocateCpuPixelData(width, height);
-                NativeBridge.LottieDestroyTexture(_animationWrapperIntPtr, _nativeTexturePtr);
+                ReleaseNativeTexture();
                 // Construction also publishes this prefix. Late recovery must
                 // replace the native descriptor's former null mailbox pointer.
                 Marshal.StructureToPtr(_lottieRenderData, _lottieRenderDataIntPtr, false);
@@ -414,7 +429,7 @@ namespace LottiePlugin
 #else
             if (_nativeTexturePtr != IntPtr.Zero)
             {
-                NativeBridge.LottieDestroyTexture(_animationWrapperIntPtr, _nativeTexturePtr);
+                ReleaseNativeTexture();
                 _nativeTexturePtr = IntPtr.Zero;
             }
 #endif
