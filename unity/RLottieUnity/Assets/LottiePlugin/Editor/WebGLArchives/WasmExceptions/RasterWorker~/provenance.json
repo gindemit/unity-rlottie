@@ -1,7 +1,7 @@
 {
-  "archiveSha256": "b17cda443208f9c746a6610e8edee79257684fdd8ae39f93f8df3a1263d908da",
-  "rendererSourceCommit": "e9bf55b786c33ad2291d35a0e6885dde5f988c1d",
-  "archiveSourceProvenanceSha256": "e032c36c89a6a24a99db6f6f23e637e4e4231e636cba3a31d1ae1ab02e2e4f0f",
+  "archiveSha256": "f54e2c2dac771655f1ab43b619a6dcf16256200711b6ed1e1311b50cef3b19b9",
+  "rendererSourceCommit": "ade90958af8d39f385851f9906f54a5db6ae4b9e",
+  "archiveSourceProvenanceSha256": "feaf15f4158cca7b606ab8de05a2f573b3c80964ad93ba352b81061e0e011cbe",
   "wrapperSha256": "66b1b10ce61d9e57618bebac2c1d54f58cbea299a31351b11c87de33367b4d66",
   "toolchain": "emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 4.0.20 (6913738ec5371a88c4af5a80db0ab42bad3de681)",
   "initialMemoryBytes": 16777216,
@@ -17,7 +17,7 @@
     },
     {
       "file": "raster.wasm",
-      "sha256": "cdb8966af7b5a012b55c87c6bc9d6d546b606e72dfd3e9fa80864a9c53278356"
+      "sha256": "8417dc0c33d4f6833e6518380a830e0141dedcd20455d023c653dcd4e5d9678e"
     },
     {
       "file": "LICENSE.txt",

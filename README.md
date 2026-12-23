@@ -3,6 +3,8 @@
 ![Unity version](https://img.shields.io/badge/unity-2022.3+-green.svg)
 ![License](https://img.shields.io/github/license/gindemit/unity-rlottie.svg)
 
+**[Version 0.9.2](https://github.com/gindemit/unity-rlottie/releases/tag/0.9.2)** fixes missing shapes, colors in Linear projects on Metal, recovery from failed texture uploads, and the macOS library's minimum version.
+
 **[Version 0.9.1](https://github.com/gindemit/unity-rlottie/releases/tag/0.9.1)** removes the native file logger's idle polling thread ([issue #76](https://github.com/gindemit/unity-rlottie/issues/76)).
 
 **[Version 0.9.0](https://github.com/gindemit/unity-rlottie/releases/tag/0.9.0)** adds optional Unity Timeline playback and an importable Timeline Showcase sample.
@@ -40,7 +42,7 @@ To install the Unity Lottie Animation to Texture2D plugin using the Unity Packag
 2. Click the `+` button in the top-left corner and select `Add package from git URL...`.
 3. Enter the following URL and click `Add`:
    ```
-   https://github.com/gindemit/unity-rlottie.git?path=/unity/RLottieUnity/Assets/LottiePlugin/#0.9.1
+   https://github.com/gindemit/unity-rlottie.git?path=/unity/RLottieUnity/Assets/LottiePlugin/#0.9.2
    ```
 
 ## Quick Start

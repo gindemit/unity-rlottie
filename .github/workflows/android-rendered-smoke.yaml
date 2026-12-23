@@ -6,8 +6,9 @@ on:
       project_ref:
         description: Unity project branch to validate
         type: choice
-        default: dev
+        default: main
         options:
+          - main
           - dev
           - unity/6000.5.3f1
           - unity/6000.5.3f1-urp
